@@ -649,6 +649,8 @@ class AppState: ObservableObject {
     /// created; runs only while `serverOptions.telegram` is enabled with a token.
     lazy var telegramBridge = TelegramBridge(appState: self)
 
+    private let appBridgeHTTP = AppBridgeHTTPServer()
+
     /// Runs unattended scheduled/on-demand agent tasks (the "claw" spine). Lazily
     /// created so it only spins up the first time the Tasks window is opened.
     lazy var taskScheduler = TaskScheduler(appState: self)
@@ -768,6 +770,7 @@ class AppState: ObservableObject {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
                                                object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.appBridgeHTTP.stop()
                 self?.chatEngine.stop()
                 self?.saveChatHistory()
             }
@@ -785,6 +788,7 @@ class AppState: ObservableObject {
         // Start the Telegram bridge if the user left it enabled (didSet doesn't
         // fire for the initial serverOptions assignment in init).
         telegramBridge.reconcile()
+        if startServerAtLaunch && Bundle.main.bundleURL.pathExtension == "app" { appBridgeHTTP.start(appState: self) }
 
         // Same for the agent sandbox: apply the persisted setting once at launch.
         AgentSandbox.shared.configure(enabled: serverOptions.sandbox.enabled,
@@ -1689,3 +1693,4 @@ class AppState: ObservableObject {
     // object the starter card reads had to be passed in by hand or SwiftUI
     // trapped at first render) and why it could float over an empty desktop.
 }
+
