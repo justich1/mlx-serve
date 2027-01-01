@@ -140,7 +140,7 @@
   <header class="topbar">
     <button class="icon-button" id="sidebar-toggle" aria-label={t("Toggle sidebar")} aria-controls="sidebar" aria-expanded={app.sidebarOpen} onclick={() => (app.sidebarOpen = !app.sidebarOpen)}><Icon name="panel-left" /></button>
     <span id="pane-title">{paneTitle}</span>
-    <button class="icon-button" id="language-toggle" aria-label={t("Language")} title={t("Language")} onclick={() => setLanguage(language.current === "en" ? "zh-Hans" : "en")}>{language.current === "en" ? "中" : "EN"}</button>
+    <button class="icon-button" id="language-toggle" aria-label={t("Language")} title={t("Language")} onclick={() => setLanguage(language.current === "en" ? "cs" : language.current === "cs" ? "zh-Hans" : "en")}>{language.current === "en" ? "CZ" : language.current === "cs" ? "中" : "EN"}</button>
   </header>
   <p class="storage-warning" id="storage-warning" role="status" hidden={!app.storage.warning}>{app.storage.warning}</p>
   <main id="content" tabindex="-1" bind:this={content}>

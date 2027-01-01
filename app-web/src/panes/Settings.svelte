@@ -124,6 +124,7 @@
           <select id="language" aria-label={t("Language")} value={languageChoice()} onchange={(e) => setLanguage(e.currentTarget.value)}>
             <option value="system">{t("System")}</option>
             <option value="en">English</option>
+            <option value="cs">Čeština</option>
             <option value="zh-Hans">简体中文</option>
           </select>
         {/snippet}
