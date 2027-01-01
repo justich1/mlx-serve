@@ -9,7 +9,7 @@ Run open models on your Mac: chat, coding agents, images, video, music, speech a
 [![Stars](https://img.shields.io/github/stars/ddalcu/mlx-serve?style=flat-square&color=f7a41d)](https://github.com/ddalcu/mlx-serve/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
-**[Download for Mac](https://github.com/ddalcu/mlx-serve/releases/latest/download/MLX-Serve.dmg)** · [Homebrew](#install) · [iPhone](https://apps.apple.com/us/app/mlx-chat-local-ai/id6787603518) · [Linux](#linux-and-windows) · [mlxserve.com](https://mlxserve.com/) · [简体中文](README.zh-CN.md)
+**[Český fork – instalace a aktualizace](#český-fork--instalace-a-aktualizace-z-gitu)** · [Download for Mac (upstream)](https://github.com/ddalcu/mlx-serve/releases/latest/download/MLX-Serve.dmg) · [Homebrew (upstream)](#install-original-upstream) · [iPhone](https://apps.apple.com/us/app/mlx-chat-local-ai/id6787603518) · [Linux](#linux-and-windows) · [mlxserve.com](https://mlxserve.com/) · [简体中文](README.zh-CN.md)
 
 <p align="center">
   <a href="https://trendshift.io/repositories/43025"><img src="https://trendshift.io/api/badge/repositories/43025" alt="ddalcu%2Fmlx-serve | Trendshift" width="250" height="55"></a>
@@ -29,7 +29,74 @@ Run open models on your Mac: chat, coding agents, images, video, music, speech a
 
 ![Chatting with a local model, making a picture and coding with Claude Code, all on one Mac](media/demo.gif)
 
-## Install
+## Český fork – instalace a aktualizace z Gitu
+
+Toto je komunitní fork [justich1/mlx-serve](https://github.com/justich1/mlx-serve) původního projektu [ddalcu/mlx-serve](https://github.com/ddalcu/mlx-serve). Zachovává nativní aplikaci, její agenty, nástroje a engine. Oficiální DMG a Homebrew níže instalují **upstream**, nikoli tento fork.
+
+### První instalace na Macu
+
+Potřebuješ Apple Silicon, macOS 26.2 nebo novější, Xcode 26.2+ s Metal Toolchain, Git a Homebrew. Úplný postup sestavení je v [docs/building.md](docs/building.md).
+
+Zavři běžící MLX-Serve (včetně jeho serveru). V Terminálu spusť:
+
+```bash
+mkdir -p ~/AI
+cd ~/AI
+git clone --branch main --recurse-submodules https://github.com/justich1/mlx-serve.git mlx-serve-fork
+cd mlx-serve-fork
+brew bundle install --file=Brewfile
+APPLE_DEVELOPER_ID='-' APPLE_TEAM_ID='-' SKIP_NOTARIZE=1 bash app/build.sh
+open app/MLX-Serve.app
+```
+
+Skript sestaví nativní aplikaci i server ze zdrojů, stáhne projektovou verzi Zigu, sestaví připnutý MLX a další závislosti a aplikaci podepíše ad hoc. Není potřeba účet Apple Developer. První sestavení může být dlouhé a vyžaduje volné místo na disku. Pokud chybí Metal Toolchain, postupuj podle hlášení sestavovacího skriptu.
+
+Výsledkem je `app/MLX-Serve.app` (a při standardním sestavení také `app/MLX-Serve.dmg`). Pro osobní používání stačí spouštět aplikaci z checkoutu. Pokud ji chceš v Aplikacích, po úspěšném sestavení přes Finder přesuň nebo zkopíruj novou aplikaci jako celý balíček; původní aplikaci nejprve ukonči a ponech si její zálohu. Nemíchej soubory ze dvou různých sestavení.
+
+### Aktualizace našeho forku
+
+Zavři běžící aplikaci. Použij stejný checkout:
+
+```bash
+cd ~/AI/mlx-serve-fork
+git status --short
+git switch main
+git pull --ff-only origin main
+git submodule sync --recursive
+git submodule update --init --recursive
+brew bundle install --file=Brewfile
+APPLE_DEVELOPER_ID='-' APPLE_TEAM_ID='-' SKIP_NOTARIZE=1 bash app/build.sh
+open app/MLX-Serve.app
+```
+
+Pokud máš nenasazené lokální změny, před aktualizací je ulož; nepoužívej reset ani mazání checkoutu. Pokud spouštíš kopii v Aplikacích, nahraď ji novým kompletním balíčkem až po úspěšném sestavení.
+
+Nativní historie, agenti a nastavení jsou v `~/.mlx-serve/`; instalační postup je nemaže. Před první změnou verze si zazálohuj uživatelská data při vypnuté aplikaci. Zatím nepoužívej vestavěný aktualizátor ke stažení nové aplikace z upstreamu — nahradil by sestavení našeho forku. Aktualizace forku probíhá přes Git a nové sestavení.
+
+### Co fork přidává
+
+| Funkce | Stav |
+| --- | --- |
+| Čeština webového rozhraní | Dostupná v nastavení jazyka |
+| Čeština nativní aplikace | Částečný překlad, nepřeložené položky zůstávají anglicky |
+| Původní inference API, modely, nativní agenti a nástroje | Zachovány |
+| App Bridge (interní Swift rozhraní pro čtení konverzací) | Základ implementován, bez HTTP transportu |
+| Přehled App Bridge ve webové záložce API | Zobrazuje připravený kontrakt; neaktivní HTTP cesty nejsou odkazy |
+| Sdílená historie chatu, agenti a nástroje ve webovém rozhraní | Plánováno, zatím není synchronizace |
+
+Webové rozhraní otevřeš na `http://localhost:11234` po spuštění serveru. Prohlížeč má zatím vlastní uložené konverzace a knihovnu. App Bridge v nativní aplikaci definuje:
+
+- `GET /app/v1/capabilities` — verze a podporované operace.
+- `GET /app/v1/chats` — seznam uložených běžných konverzací.
+- `GET /app/v1/chats/{id}` — zprávy uživatele a asistenta v konverzaci.
+
+Tyto cesty **nejsou zatím veřejnými HTTP endpointy**. Autorizace pro čtení historie musí být samostatná od klíče pro inference API. Další etapa je bezpečné napojení transportu a zobrazení živé historie ve webu; až poté odesílání zpráv přes nativní chat a jeho agentní nástroje. Přístup k souborům, terminálu ani spouštění agentů se tímto krokem neotevírá.
+
+Pro vývoj webu použij Node.js 24 a v `app-web/` spusť `npm ci`, `npm run check`, `npm test` a `npm run build`. Vygenerovaný `src/html/index.html` se musí sestavit ze zdrojů a commitovat spolu s nimi. Pro Mac ověření nativní aplikace spusť `bash app/test.sh` a sestav aplikaci výše.
+
+---
+
+## Install (original upstream)
 
 **The app.** [Download MLX-Serve](https://github.com/ddalcu/mlx-serve/releases/latest/download/MLX-Serve.dmg), drag it to Applications and open it. It needs macOS 26.2 or later on Apple Silicon, suggests a model that fits your Mac, and updates itself.
 
@@ -116,7 +183,7 @@ On an M4 Max, the same models decode 10% to 47% faster than they did in v26.8. E
 - [Building from source](docs/building.md) and [NVIDIA GPUs](docs/CUDA.md)
 - [FAQ](docs/faq.md) and the [changelog](CHANGELOG.md)
 
-## Build from source
+## Build from source (original upstream)
 
 You need Xcode 26.2 or later and [Homebrew](https://brew.sh):
 
@@ -157,3 +224,4 @@ If mlx-serve is useful to you, a star helps other people find it.
 ## License
 
 MIT, see [LICENSE](LICENSE). Bundled third-party code keeps its own license: [NOTICE](NOTICE) lists it with the required attributions, and [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0) has the Apache license text.
+
