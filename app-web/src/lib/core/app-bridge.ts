@@ -1,0 +1,51 @@
+export type BridgeCapabilities = { version: number; capabilities: string[] };
+export type MacChat = { id: string; title: string; updatedAt: string; agentId?: string; mode?: string };
+export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean };
+export type MacAgent = { id: string; name: string };
+export type MacApproval = { id: string; sessionId: string; tool: string; arguments: string; canApprove: boolean };
+export type MacTurnState = { active: boolean; approvalPending: boolean; approvals: MacApproval[] };
+export type MacFile = { id: string; name: string; kind: string; size: number; modifiedAt: string; downloadable: boolean };
+
+/** No credentials travel through plain HTTP outside the local machine. */
+export function bridgeURL(value: string) {
+  const url = new URL(value.trim());
+  const local = ["127.0.0.1", "localhost"].includes(url.hostname);
+  if ((url.protocol !== "https:" && !(local && url.protocol === "http:")) || url.username || url.password || url.search || url.hash)
+    throw Error("Invalid App Bridge URL");
+  return url.href.replace(/\/+$/, "");
+}
+
+export class BridgeClient {
+  readonly base: string;
+  constructor(base: string, private readonly key: string, private readonly fetcher: typeof fetch = fetch) {
+    this.base = bridgeURL(base);
+    if (!/^[0-9a-f]{64}$/.test(key)) throw Error("Invalid App Bridge key");
+  }
+
+  private async request(path: string, body?: object) {
+    const headers: Record<string, string> = { Authorization: "Bearer " + this.key };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await this.fetcher(this.base + "/app/v1" + path, {
+      method: body === undefined ? "GET" : "POST", headers,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(60000),
+    });
+    if (!response.ok) throw Error("App Bridge HTTP " + response.status);
+    return response;
+  }
+
+  private async json<T>(path: string, body?: object): Promise<T> {
+    return await (await this.request(path, body)).json() as T;
+  }
+  capabilities() { return this.json<BridgeCapabilities>("/capabilities"); }
+  chats() { return this.json<{ chats: MacChat[] }>("/chats"); }
+  agents() { return this.json<{ agents: MacAgent[] }>("/agents"); }
+  chat(id: string) { return this.json<{ chat: MacChat; messages: MacMessage[] }>("/chats/" + encodeURIComponent(id)); }
+  state(id: string) { return this.json<MacTurnState>("/chats/" + encodeURIComponent(id) + "/state"); }
+  create(agentId?: string) { return this.json<{ id: string }>("/chats", { agentId: agentId || null }); }
+  send(id: string, text: string, tools: boolean) { return this.json<{ ok: boolean }>("/chats/" + encodeURIComponent(id) + "/turns", { text, tools }); }
+  stop(id: string) { return this.json<{ ok: boolean }>("/chats/" + encodeURIComponent(id) + "/stop", {}); }
+  approve(id: string, allow: boolean) { return this.json<{ ok: boolean }>("/approvals/" + encodeURIComponent(id), { allow }); }
+  files() { return this.json<{ files: MacFile[] }>("/library"); }
+  async file(id: string) { return (await this.request("/library/" + encodeURIComponent(id))).blob(); }
+}

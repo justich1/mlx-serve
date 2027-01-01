@@ -80,17 +80,36 @@ Nativní historie, agenti a nastavení jsou v `~/.mlx-serve/`; instalační post
 | Čeština webového rozhraní | Dostupná v nastavení jazyka |
 | Čeština nativní aplikace | Částečný překlad, nepřeložené položky zůstávají anglicky |
 | Původní inference API, modely, nativní agenti a nástroje | Zachovány |
-| App Bridge (interní Swift rozhraní pro čtení konverzací) | Základ implementován, bez HTTP transportu |
-| Přehled App Bridge ve webové záložce API | Zobrazuje připravený kontrakt; neaktivní HTTP cesty nejsou odkazy |
-| Sdílená historie chatu, agenti a nástroje ve webovém rozhraní | Plánováno, zatím není synchronizace |
+| App Bridge | Volitelný lokální autentizovaný HTTP transport |
+| Konverzace a agenti | Živá historie z Macu, nové chaty a textové zprávy přes nativní engine |
+| Nativní nástroje chatu | Původní nástroje, konfigurace agenta a schvalování jednotlivých volání |
+| Knihovna z Macu | Seznam výstupů a uložených obrázkových/zvukových příloh chatů, stažení do 64 MiB |
+| Přímý přístup z LAN bez tunelu, upload, mazání a editace souborů | Zatím nejsou implementovány |
 
-Webové rozhraní otevřeš na `http://localhost:11234` po spuštění serveru. Prohlížeč má zatím vlastní uložené konverzace a knihovnu. App Bridge v nativní aplikaci definuje:
+### Připojení webu k nativní aplikaci (App Bridge)
 
-- `GET /app/v1/capabilities` — verze a podporované operace.
-- `GET /app/v1/chats` — seznam uložených běžných konverzací.
-- `GET /app/v1/chats/{id}` — zprávy uživatele a asistenta v konverzaci.
+App Bridge je vypnutý, dokud nevytvoříš konfigurační soubor. Inference API zůstává samostatné. Bridge naslouchá **pouze na 127.0.0.1:11235**, není dostupný na síťovém rozhraní Macu a neuznává klíč inference API.
 
-Tyto cesty **nejsou zatím veřejnými HTTP endpointy**. Autorizace pro čtení historie musí být samostatná od klíče pro inference API. Další etapa je bezpečné napojení transportu a zobrazení živé historie ve webu; až poté odesílání zpráv přes nativní chat a jeho agentní nástroje. Přístup k souborům, terminálu ani spouštění agentů se tímto krokem neotevírá.
+Na Macu vytvoř konfiguraci (příkaz nepřepisuje existující klíč):
+
+```bash
+mkdir -p ~/.mlx-serve
+umask 077
+if [ ! -e ~/.mlx-serve/app-bridge.json ]; then
+  printf '{"token":"%s","allowedOrigins":["http://localhost:11234","http://127.0.0.1:11234"],"allowTurns":false}\n' \
+    "$(openssl rand -hex 32)" > ~/.mlx-serve/app-bridge.json
+fi
+chmod 600 ~/.mlx-serve/app-bridge.json
+```
+
+- `allowTurns: false` umožňuje historii, seznam agentů a knihovnu pouze číst. Pro vytváření chatů a odesílání zpráv změň tuto hodnotu na `true` v konfiguraci a restartuj nativní aplikaci.
+- Restartuj MLX-Serve, spusť její server a otevři `http://localhost:11234`. V levé navigaci vyber **Pracovní prostor Macu**, zadej adresu `http://127.0.0.1:11235` a token z konfiguračního souboru. Klíč neukládej veřejně; web ho nedává do URL, localStorage ani IndexedDB.
+- Nové i existující konverzace používají skutečný nativní `ChatTurnEngine`, nikoliv vlastní webový agentní loop. Nativní nastavení a vypnuté nástroje zůstávají platné. Webové tahy nepřebírají automatické schvalování agenta; volání vyžadují výslovné schválení, kromě existujícího bezpečného vyhledávání dokumentů. Ve webu lze schválit jen výzvy vzniklé jeho vlastním tahem; dlouhé argumenty se schvalují na Macu.
+- Pro přístup z dalšího počítače použij existující zabezpečené SSH spojení a přepošli oba porty, např. `ssh -N -L 11234:127.0.0.1:11234 -L 11235:127.0.0.1:11235 uzivatel@mac`. Poté v jeho prohlížeči otevři stejnou adresu localhost. Alternativou je vlastní HTTPS reverzní proxy s autentizací, přesným povoleným originem a předáváním Host hlavičky `127.0.0.1:11235`. Bridge nezveřejňuj nezabezpečeně na LAN ani internetu.
+- Původní webová knihovna (IndexedDB) zůstává oddělená. Sekce **Soubory na Macu** čte generace z `~/.mlx-serve/generations/` a obrázky/zvuk referencované běžnými chaty v `~/.mlx-serve/attachments/`. Neprochází celý disk ani agentní pracovní adresáře; video přílohy ukládají jen vzorkované snímky. Větší soubory jsou v seznamu, ale stahování má zatím limit 64 MiB. Rozhraní nemá mazání ani zápis souborů.
+- Web při odchodu z pracovního prostoru zahodí klíč, nativní tah však běží dál a jeho výsledek se uloží do Macu. Po opětovném připojení lze pokračovat v téže konverzaci.
+
+Přehled všech cest je v záložce API. Před sloučením a používáním ověř tento nový transport na skutečném Apple Silicon Macu; automatické webové testy samy neověřují nativní síťový listener.
 
 Pro vývoj webu použij Node.js 24 a v `app-web/` spusť `npm ci`, `npm run check`, `npm test` a `npm run build`. Vygenerovaný `src/html/index.html` se musí sestavit ze zdrojů a commitovat spolu s nimi. Pro Mac ověření nativní aplikace spusť `bash app/test.sh` a sestav aplikaci výše.
 

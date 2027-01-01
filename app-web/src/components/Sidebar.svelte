@@ -28,6 +28,7 @@
     }
   });
   const main: [View, string, IconName][] = [
+    ["mac", N("Mac workspace"), "library"],
     ["models", N("Models"), "layers"],
     ["monitoring", N("Monitoring"), "activity"],
     ["api", N("API"), "info"],

@@ -126,15 +126,17 @@ final class ToolApprovals: ObservableObject {
         { await self.request($0, for: sessionId) }
     }
 
-    func request(_ tc: APIClient.ToolCall, for sessionId: UUID) async -> Bool {
+    func request(_ tc: APIClient.ToolCall, for sessionId: UUID, onPending: ((UUID) -> Void)? = nil) async -> Bool {
         // Read-only search over a folder the user attached: never worth an interruption.
         if tc.name == "searchDocuments" || allowList.allowsAll(sessionId) { return true }
         // A turn stopped on its way here has nobody left to withdraw its request.
         if Task.isCancelled { return false }
         let choice: ToolApprovalChoice = await withCheckedContinuation { continuation in
-            pending.append(ToolApprovalRequest(
+            let request = ToolApprovalRequest(
                 sessionId: sessionId, toolName: tc.name, arguments: tc.arguments,
-                rawArguments: tc.rawArguments, continuation: continuation))
+                rawArguments: tc.rawArguments, continuation: continuation)
+            pending.append(request)
+            onPending?(request.id)
         }
         return choice == .allow
     }
@@ -2063,3 +2065,4 @@ final class ChatTurnEngine: ObservableObject, TurnRunning {
         MultimodalContent.wantsServerPreprocess(architecture: server.chatModelInfo?.architecture ?? "")
     }
 }
+

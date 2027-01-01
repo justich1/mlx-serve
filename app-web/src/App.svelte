@@ -12,6 +12,7 @@
   import Chat from "./panes/Chat.svelte";
   import Image from "./panes/Image.svelte";
   import Library from "./panes/Library.svelte";
+  import Mac from "./panes/Mac.svelte";
   import Models from "./panes/Models.svelte";
   import Monitoring from "./panes/Monitoring.svelte";
   import Settings from "./panes/Settings.svelte";
@@ -146,6 +147,8 @@
   <main id="content" tabindex="-1" bind:this={content}>
     {#if router.view === "chat"}
       <Chat {app} />
+    {:else if router.view === "mac"}
+      <Mac />
     {:else if router.view === "image"}
       <Image {app} />
     {:else if router.view === "audio"}

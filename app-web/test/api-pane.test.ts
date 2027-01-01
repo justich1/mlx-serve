@@ -34,9 +34,11 @@ describe("API reference pane", () => {
     ui = await mountApp({ hash: "#api" });
     const bridge = ui.q(".app-bridge-reference");
     expect(bridge).not.toBeNull();
-    expect(text(bridge)).toContain("Not exposed over HTTP yet");
+    expect(text(bridge)).toContain("Separate opt-in App Bridge");
     expect([...bridge!.querySelectorAll("tbody td:nth-child(2)")].map(text)).toEqual([
-      "/app/v1/capabilities", "/app/v1/chats", "/app/v1/chats/{id}"
+      "/app/v1/capabilities", "/app/v1/chats", "/app/v1/chats/{id}",
+      "/app/v1/chats/{id}/state", "/app/v1/agents", "/app/v1/library", "/app/v1/library/{id}",
+      "/app/v1/chats", "/app/v1/chats/{id}/turns", "/app/v1/chats/{id}/stop", "/app/v1/approvals/{id}"
     ]);
     expect(bridge!.querySelector("a")).toBeNull();
     expect(apiReference.some(row => row.path.startsWith("/app/v1/"))).toBe(false);

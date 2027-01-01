@@ -1,5 +1,17 @@
 import Foundation
 
+struct AppBridgeResponse: Sendable {
+    let status: Int
+    let body: Data
+    let contentType: String
+
+    init(status: Int, body: Data, contentType: String = "application/json") {
+        self.status = status
+        self.body = body
+        self.contentType = contentType
+    }
+}
+
 /// Read-only application API. The transport must authenticate a caller before
 /// granting readChats; inference API authentication alone is not that grant.
 @MainActor
@@ -9,10 +21,7 @@ enum AppBridgeAPI {
         case readChats
     }
 
-    struct Response {
-        let status: Int
-        let body: Data
-    }
+    typealias Response = AppBridgeResponse
 
     private struct Failure: Encodable {
         let error: String
@@ -30,6 +39,7 @@ enum AppBridgeAPI {
         let updatedAt: Date
         let agentId: UUID?
         let groupId: UUID?
+        let mode: String
 
         init(_ chat: ChatSession) {
             id = chat.id
@@ -38,6 +48,7 @@ enum AppBridgeAPI {
             updatedAt = chat.updatedAt
             agentId = chat.agentId
             groupId = chat.groupId
+            mode = chat.mode.rawValue
         }
     }
 
@@ -118,3 +129,4 @@ extension AppState {
         }
     }
 }
+

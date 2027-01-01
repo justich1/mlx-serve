@@ -6,11 +6,19 @@
   let { app }: { app: App } = $props();
   const connection = $derived(app.connection);
   const base = $derived(connection.active.url);
-  // This is the native Swift contract, not part of the Zig HTTP route table.
+  // The native app uses its own authenticated listener, not the inference server.
   const appBridge = $derived([
-    { path: "/app/v1/capabilities", description: t("List supported App Bridge capabilities") },
-    { path: "/app/v1/chats", description: t("List saved Mac conversations without messages") },
-    { path: "/app/v1/chats/{id}", description: t("Read user and assistant messages in a saved conversation") },
+    { method: "GET", path: "/app/v1/capabilities", description: t("List supported App Bridge capabilities") },
+    { method: "GET", path: "/app/v1/chats", description: t("List saved Mac conversations without messages") },
+    { method: "GET", path: "/app/v1/chats/{id}", description: t("Read user and assistant messages in a saved conversation") },
+    { method: "GET", path: "/app/v1/chats/{id}/state", description: t("Read native turn state and pending tool approvals") },
+    { method: "GET", path: "/app/v1/agents", description: t("List native agents") },
+    { method: "GET", path: "/app/v1/library", description: t("List Mac files") },
+    { method: "GET", path: "/app/v1/library/{id}", description: t("Download a Mac file") },
+    { method: "POST", path: "/app/v1/chats", description: t("Create a native conversation") },
+    { method: "POST", path: "/app/v1/chats/{id}/turns", description: t("Send a native chat turn") },
+    { method: "POST", path: "/app/v1/chats/{id}/stop", description: t("Stop a native chat turn") },
+    { method: "POST", path: "/app/v1/approvals/{id}", description: t("Approve or deny a pending native tool") },
   ]);
 </script>
 
@@ -44,7 +52,7 @@
   </div>
   <div class="app-bridge-reference">
     <h2>App Bridge</h2>
-    <p><strong>{t("Not exposed over HTTP yet")}</strong> — {t("Read-only native macOS API contract. A separate authenticated transport is required; these paths cannot be called from Studio yet.")}</p>
+    <p><strong>{t("Separate opt-in App Bridge")}</strong> — {t("Use the Mac workspace to connect to the native app with its own key. Write operations require explicit configuration.")}</p>
     <div class="api-table">
       <table>
         <thead>
@@ -52,11 +60,11 @@
         </thead>
         <tbody>
           {#each appBridge as row}
-            <tr><td>GET</td><td><code>{row.path}</code></td><td>{row.description}</td></tr>
+            <tr><td>{row.method}</td><td><code>{row.path}</code></td><td>{row.description}</td></tr>
           {/each}
         </tbody>
       </table>
     </div>
-    <p>{t("Mac chat history, agents and tools are not synchronized with this browser yet.")}</p>
+
   </div>
 </section>
