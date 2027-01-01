@@ -1167,5 +1167,11 @@ const CS: Record<string, string> = {
   "Seek": "Přeskočit",
   "Progress": "Průběh",
   "Genre, mood, instruments — e.g. \"upbeat synthwave with driving bass and dreamy pads\".": "Žánr, nálada, nástroje — např. „energický synthwave s výraznou basou a snovými syntezátorovými plochami“.",
+  "List supported App Bridge capabilities": "Seznam podporovaných funkcí App Bridge",
+  "List saved Mac conversations without messages": "Seznam uložených konverzací na Macu bez zpráv",
+  "Read user and assistant messages in a saved conversation": "Čtení zpráv uživatele a asistenta v uložené konverzaci",
+  "Not exposed over HTTP yet": "Zatím není dostupné přes HTTP",
+  "Read-only native macOS API contract. A separate authenticated transport is required; these paths cannot be called from Studio yet.": "Rozhraní nativní aplikace macOS pouze pro čtení. Vyžaduje samostatné ověřené připojení; Studio tyto cesty zatím nemůže volat.",
+  "Mac chat history, agents and tools are not synchronized with this browser yet.": "Historie chatů, agenti a nástroje z Macu se s tímto prohlížečem zatím nesynchronizují.",
 };
 export { CS };

@@ -1360,6 +1360,12 @@ const ZH: Record<string, string> = {
   "Earlier": "更早",
   "Seek": "跳转",
   "Progress": "进度",
+  "List supported App Bridge capabilities": "列出 App Bridge 支持的功能",
+  "List saved Mac conversations without messages": "列出 Mac 上已保存的对话（不含消息）",
+  "Read user and assistant messages in a saved conversation": "读取已保存对话中的用户和助手消息",
+  "Not exposed over HTTP yet": "尚未通过 HTTP 开放",
+  "Read-only native macOS API contract. A separate authenticated transport is required; these paths cannot be called from Studio yet.": "macOS 原生应用的只读 API 约定。需要单独的身份验证传输层；Studio 暂时无法调用这些路径。",
+  "Mac chat history, agents and tools are not synchronized with this browser yet.": "Mac 上的聊天记录、智能体和工具尚未与此浏览器同步。",
 };
 
 export { ZH };

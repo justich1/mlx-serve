@@ -18,7 +18,7 @@ describe("API reference pane", () => {
 
   it("lists every documented endpoint; plain GETs link to this server", async () => {
     ui = await mountApp({ hash: "#api" });
-    const rows = ui.qa(".api-table tbody tr");
+    const rows = ui.qa(".api-screen > .api-table tbody tr");
     expect(rows.length).toBe(apiReference.length);
     const base = ui.app.connection.active.url;
     for (const [i, row] of apiReference.entries()) {
@@ -30,4 +30,16 @@ describe("API reference pane", () => {
       else expect(link).toBeNull();
     }
   });
+  it("distinguishes the native app bridge contract from live HTTP routes", async () => {
+    ui = await mountApp({ hash: "#api" });
+    const bridge = ui.q(".app-bridge-reference");
+    expect(bridge).not.toBeNull();
+    expect(text(bridge)).toContain("Not exposed over HTTP yet");
+    expect([...bridge!.querySelectorAll("tbody td:nth-child(2)")].map(text)).toEqual([
+      "/app/v1/capabilities", "/app/v1/chats", "/app/v1/chats/{id}"
+    ]);
+    expect(bridge!.querySelector("a")).toBeNull();
+    expect(apiReference.some(row => row.path.startsWith("/app/v1/"))).toBe(false);
+  });
+
 });
