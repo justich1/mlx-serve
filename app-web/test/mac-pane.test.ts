@@ -14,7 +14,7 @@ describe("Mac workspace", () => {
     api.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
       if (!url.pathname.startsWith("/app/v1/")) return baseFetch(input, init);
-      native.push({path:url.pathname, method:init.method ?? "GET", body:init.body, auth:new Headers(init.headers).get("Authorization")});
+      native.push({path:url.pathname, method:init.method ?? "GET", body:init.body, auth:new Headers(init.headers).get("X-App-Bridge-Key")});
       const json = (body:unknown) => new Response(JSON.stringify(body));
       if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","agents.list","library.list"]});
       if (url.pathname.endsWith("/agents")) return json({agents:[{id:"agent",name:"Native agent"}]});
@@ -29,7 +29,7 @@ describe("Mac workspace", () => {
     await ui.type(".mac-bridge input[type=password]",key);
     ui.q(".mac-bridge form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
     await vi.waitFor(() => expect(ui!.root.textContent).toContain("Saved on the Mac"));
-    expect(native.every(r => r.auth === "Bearer "+key)).toBe(true);
+    expect(native.every(r => r.auth === key)).toBe(true);
     await ui.type(".mac-bridge textarea","Continue native chat");
     ui.q(".mac-bridge textarea")!.closest("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
     await vi.waitFor(() => expect(native.some(r => r.path === "/app/v1/chats/native/turns" && r.method === "POST")).toBe(true));

@@ -1,3 +1,5 @@
+import { pageServer } from "./console";
+
 export type BridgeCapabilities = { version: number; capabilities: string[] };
 export type MacChat = { id: string; title: string; updatedAt: string; agentId?: string; mode?: string };
 export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean };
@@ -15,6 +17,14 @@ export function bridgeURL(value: string) {
   return url.href.replace(/\/+$/, "");
 }
 
+/** Same-origin HTTPS proxy routes share the Studio mount prefix. */
+export function defaultBridgeURL(location: Pick<Location, "origin" | "pathname">) {
+  const page = new URL(location.origin);
+  if (page.protocol === "https:") return pageServer(location);
+  if (page.protocol === "http:" && ["localhost", "127.0.0.1"].includes(page.hostname)) return "http://127.0.0.1:11235";
+  return "";
+}
+
 export class BridgeClient {
   readonly base: string;
   constructor(base: string, private readonly key: string, private readonly fetcher: typeof fetch = fetch) {
@@ -23,12 +33,12 @@ export class BridgeClient {
   }
 
   private async request(path: string, body?: object) {
-    const headers: Record<string, string> = { Authorization: "Bearer " + this.key };
+    const headers: Record<string, string> = { "X-App-Bridge-Key": this.key };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const response = await this.fetcher(this.base + "/app/v1" + path, {
       method: body === undefined ? "GET" : "POST", headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(60000),
+      credentials: new URL(this.base).origin === location.origin ? "same-origin" : "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) throw Error("App Bridge HTTP " + response.status);
     return response;
