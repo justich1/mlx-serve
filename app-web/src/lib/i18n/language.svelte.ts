@@ -1,14 +1,18 @@
 export const languageKey = "mlx-serve-lang";
 
-export type Locale = "en" | "zh-Hans";
+export type Locale = "en" | "zh-Hans" | "cs";
 export type LanguageChoice = Locale | "system";
 
 export function resolveLanguage(override: string | null, languages: readonly string[]): Locale {
-  if (override === "en" || override === "zh-Hans") return override;
-  return languages.some((language) => /^zh\b|^zh-/i.test(language)) ? "zh-Hans" : "en";
+  if (override === "en" || override === "zh-Hans" || override === "cs") return override;
+  for (const language of languages) {
+    if (/^cs(?:-|$)/i.test(language)) return "cs";
+    if (/^zh\b|^zh-/i.test(language)) return "zh-Hans";
+  }
+  return "en";
 }
 
-const choiceOf = (value: string | null): LanguageChoice => (value === "en" || value === "zh-Hans" ? value : "system");
+const choiceOf = (value: string | null): LanguageChoice => (value === "en" || value === "zh-Hans" || value === "cs" ? value : "system");
 
 const browserLanguages = (): readonly string[] =>
   typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language];

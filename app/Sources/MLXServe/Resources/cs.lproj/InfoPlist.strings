@@ -1,0 +1,5 @@
+"CFBundleDisplayName" = "MLX-Serve";
+"NSAppleEventsUsageDescription" = "MLX-Serve používá AppleScript k ovládání Safari a dalších aplikací v režimu agenta.";
+"NSLocalNetworkUsageDescription" = "MLX-Serve používá místní síť pouze při zapnutém sdílení LAN v nastavení: přes Bonjour oznamuje modely, které jste vybrali ke sdílení, a vyhledává modely sdílené jinými Macy. Žádná data neopouštějí vaši síť.";
+"NSAudioCaptureUsageDescription" = "Potřebné pouze tehdy, když přepis zaznamenává také zvuk počítače, například hlas druhé strany hovoru. Zvuk zůstává na vašem Macu.";
+"NSMicrophoneUsageDescription" = "Potřebné pro hlasový režim a nahrávání zvukových zadání. macOS žádá o toto oprávnění i při přehrávání zvuku aplikací; přehrávání nikdy nezaznamenává.";

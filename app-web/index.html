@@ -14,7 +14,12 @@
   root.dataset.theme = pref.theme === "light" || pref.theme === "dark" ? pref.theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   root.dataset.accent = typeof pref.accent === "string" ? pref.accent : "system";
   var stored = get("mlx-serve-lang"), languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
-  root.lang = stored === "en" || stored === "zh-Hans" ? stored : languages.some(function (l) { return /^zh\b|^zh-/i.test(l); }) ? "zh-Hans" : "en";
+  root.lang = "en";
+  if (stored === "en" || stored === "zh-Hans" || stored === "cs") root.lang = stored;
+  else for (var language of languages) {
+    if (/^cs(?:-|$)/i.test(language)) { root.lang = "cs"; break; }
+    if (/^zh\b|^zh-/i.test(language)) { root.lang = "zh-Hans"; break; }
+  }
 })();
 </script>
 </head>

@@ -1,12 +1,14 @@
 // English is the key; source translations are shared with the native app.
 import { language, type Locale } from "./language.svelte";
 import { ZH } from "./zh-hans";
+import { CS } from "./cs";
 
 /** Mark a stored English label without translating data/protocol values. */
 export const N = (key: string) => key;
 
 export function translate(locale: Locale, key: string, args: unknown[] = []): string {
-  const value = locale === "zh-Hans" && Object.hasOwn(ZH, key) ? ZH[key]! : key;
+  const catalog = locale === "cs" ? CS : locale === "zh-Hans" ? ZH : null;
+  const value = catalog && Object.hasOwn(catalog, key) ? catalog[key]! : key;
   let i = 0;
   return value.replace(/%@/g, () => (i < args.length ? String(args[i++]) : "%@"));
 }
@@ -65,4 +67,4 @@ export const displayName = (value: string) => t(displayNames[value] ?? value);
 
 export const setLanguage = (next: string) => language.set(next);
 export const languageChoice = () => language.choice;
-export { ZH };
+export { ZH, CS };

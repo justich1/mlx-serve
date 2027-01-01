@@ -19,6 +19,7 @@
 		<string>en</string>
 		<string>zh-Hans</string>
 		<string>ko</string>
+		<string>cs</string>
 	</array>
 	<key>CFBundleName</key>
 	<string>MLX-Serve</string>

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { translate, ZH } from "../src/lib/i18n/i18n";
+import { translate, ZH, CS } from "../src/lib/i18n/i18n";
 import { resolveLanguage } from "../src/lib/i18n/language.svelte";
 import { appKeys, svelteKeys, typescriptKeys } from "./support/keys";
 
@@ -30,7 +30,14 @@ describe("language choice", () => {
     expect(await boot("en", ["zh-CN"], true)).toBe("zh-Hans");
   });
 
-  it("only English, zh-Hans or the browser can be chosen", () => {
+  it("resolves Czech explicitly and from the system language", async () => {
+    expect(await boot(null, ["cs-CZ"])).toBe("cs");
+    expect(await boot("cs", ["en"])).toBe("cs");
+    expect(await boot("en", ["cs-CZ"])).toBe("en");
+    expect(await boot(null, ["zh-CN", "cs-CZ"])).toBe("zh-Hans");
+    expect(await boot(null, ["cs-CZ", "zh-CN"])).toBe("cs");
+  });
+  it("falls back to English for unsupported locales", () => {
     expect(resolveLanguage("fr", ["zh"])).toBe("zh-Hans");
     expect(resolveLanguage(null, [])).toBe("en");
   });
@@ -42,6 +49,9 @@ describe("translate", () => {
     expect(translate("zh-Hans", "unknown %@ / %@", ["$&", "<b>"])).toBe("unknown $& / <b>");
     expect(translate("zh-Hans", "unknown %@ %@", ["one"])).toBe("unknown one %@");
     expect(translate("en", "Models")).toBe("Models");
+    expect(translate("cs", "Models")).toBe("Modely");
+    expect(translate("cs", "Download %@", ["Qwen"])).toBe("Stáhnout Qwen");
+    expect(translate("cs", "unknown %@ here", ["X"])).toBe("unknown X here");
   });
 });
 
@@ -74,5 +84,17 @@ describe("zh-Hans coverage", () => {
   it("keeps no entry the app no longer asks for", () => {
     const keys = appKeys(src);
     expect(Object.keys(ZH).filter((k) => !keys.has(k))).toEqual([]);
+  });
+});
+
+describe("Czech catalog", () => {
+  it("covers the same keys as zh-Hans without changing placeholders or markup", () => {
+    expect(Object.keys(CS).sort()).toEqual(Object.keys(ZH).sort());
+    const tags = (text: string) => (text.match(/<\/?[a-zA-Z][^>]*>/g) ?? []).sort();
+    for (const [key, value] of Object.entries(CS)) {
+      expect(value, key).not.toBe("");
+      expect(value.match(/%@/g)?.length ?? 0, key).toBe(key.match(/%@/g)?.length ?? 0);
+      expect(tags(value), key).toEqual(tags(key));
+    }
   });
 });

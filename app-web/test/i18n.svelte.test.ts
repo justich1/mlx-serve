@@ -13,8 +13,10 @@ it("t() re-runs its dependents when the language changes", () => {
   flushSync();
   setLanguage("zh-Hans");
   flushSync();
-  setLanguage("system");
+  setLanguage("cs");
+  flushSync();
+  setLanguage("en");
   flushSync();
   stop();
-  expect(seen).toEqual(["Models", "模型", "Models"]);
+  expect(seen).toEqual(["Models", "模型", "Modely", "Models"]);
 });
