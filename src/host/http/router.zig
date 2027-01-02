@@ -49,6 +49,7 @@ const handleProps = @import("../api/props.zig").handleProps;
 const handlePropsNoModel = @import("../api/props.zig").handlePropsNoModel;
 const handleStatusPage = @import("../api/props.zig").handleStatusPage;
 const route_table = @import("routes.zig");
+const app_bridge = @import("app_bridge.zig");
 const openapi_api = @import("../api/openapi.zig");
 const handleEmbeddings = @import("../api/embeddings.zig").handleEmbeddings;
 const handleTokenize = @import("../api/tokenize.zig").handleTokenize;
@@ -150,6 +151,7 @@ pub const max_cache_export_bytes: usize = max_cache_transfer_body_bytes;
 /// history carries its screenshots the same way. Only a decision prompt is small.
 pub fn maxRequestBytesFor(target: []const u8) usize {
     const path = target[0 .. std.mem.indexOfScalar(u8, target, '?') orelse target.len];
+    if (app_bridge.ownsPath(path)) return app_bridge.max_body + app_bridge.max_head;
     if (isRoute(path, "/v1/cache/import")) return max_cache_transfer_body_bytes + 16 * 1024;
     if (cache_rdma.isRdmaPath(path)) return 1024 * 1024;
     for ([_][]const u8{ "/v1/images/", "/v1/video/", "/v1/audio/", "/v1/3d/" }) |p|
@@ -255,6 +257,16 @@ pub fn handleConnection(
     // carries its model in a multipart FIELD, which only the content-type's
     // boundary lets us find (`parseModelFromRequest`).
     const request_content_type = findHeaderValue(request[0..header_end_pos], "content-type") orelse "";
+    // App Bridge has its own key and native authorization, in addition to the ordinary
+    // browser and inference-key gates already checked above. Never log private bodies.
+    if (app_bridge.ownsPath(raw_path)) {
+        if (isTunneledRequest(request[0..header_end_pos])) {
+            try sendErrorResponse(allocator, stream, "403 Forbidden", "forbidden", "App Bridge cannot be reached through a model peer tunnel", 403);
+            return;
+        }
+        try app_bridge.handle(allocator, stream, method, raw_path, request[0..header_end_pos], request_body);
+        return;
+    }
     const polling = @import("respond.zig").isPollingRoute(method, path);
     const scope = log.beginRequest(if (polling) 0 else log.nextRequestId(), polling);
     defer log.endRequest(scope);
@@ -1101,6 +1113,12 @@ test "isStatusRoute: only /props reaches the shared release" {
     try std.testing.expect(!isStatusRoute("POST", "/api/show"));
     // Method matters: the path alone is not the predicate.
     try std.testing.expect(!isStatusRoute("POST", "/props"));
+}
+
+test "App Bridge body cap is isolated from model requests" {
+    try std.testing.expectEqual(@as(usize, app_bridge.max_head + app_bridge.max_body), maxRequestBytesFor("/app/v1/chats"));
+    try std.testing.expectEqual(@as(usize, app_bridge.max_head + app_bridge.max_body), maxRequestBytesFor("/app/v1/chats?bad=1"));
+    try std.testing.expectEqual(max_request_bytes, maxRequestBytesFor("/v1/chat/completions"));
 }
 
 test "request body cap is per route: media bodies are base64 frame payloads" {

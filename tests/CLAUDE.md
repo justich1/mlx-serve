@@ -64,6 +64,7 @@ Marks: **H** no model needed; **E** env-gated on a pack (SKIP without); **R** ne
 - `test_models_capabilities.sh` /v1/models capabilities · `test_metrics.sh`, `test_metrics_outcomes.sh` --metrics
 - `test_model_queue.py` **R** per-model admission, disconnects, 429s and metrics with a text model or a multi-piece transcription
 - `test_model_queue_ws.py` **R** unconditional unload with an idle Responses socket and competing HTTP admission on a private capped text model
+- `test_app_bridge.py` **R** read-only native bridge through the server's existing port (requires opted-in Mac app)
 - `test_index_page.sh` **H** console at GET / · `test_route_404_no_load.sh` unknown path loads nothing · `test_model_fallback_log.sh` unknown model id logged + counted · `test_unregistered_model_400.sh` a media 400 after a fallback names the unregistered id
 - `test_request_log_privacy.sh` request text stays out of the default-level log (stderr and `--log-file`)
 - `test_streamed_log_timing.sh` a streamed reply's done line carries `(Nms)` on chat, messages and completions (`--log-file`)

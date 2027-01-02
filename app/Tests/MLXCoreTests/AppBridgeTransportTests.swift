@@ -26,26 +26,24 @@ final class AppBridgeTransportTests: XCTestCase {
         XCTAssertEqual(cfg.authorize(try request("http://localhost:11234", token, host: "evil.test:11235")), 403)
     }
 
-    func testExplicitVPNProxyPeerAndSeparateHeader() throws {
+    func testLegacyVPNConfigStaysLoopbackAndSeparateHeaderWorks() throws {
         let token = String(repeating: "a", count: 64)
-        let config = AppBridgeConfiguration(token: token, allowedOrigins: ["https://studio.example.test"], allowTurns: true,
-                                            listenAddress: "100.72.1.5", trustedProxyAddresses: ["100.72.1.9"])
+        let json = """
+        {"token":"\(token)","allowedOrigins":["https://studio.example.test"],"allowTurns":true,
+         "listenAddress":"100.72.1.5","trustedProxyAddresses":["100.72.1.9"]}
+        """
+        let config = try JSONDecoder().decode(AppBridgeConfiguration.self, from: Data(json.utf8))
         XCTAssertTrue(config.isValid)
-        XCTAssertEqual(config.bindAddress, "100.72.1.5")
-        XCTAssertTrue(config.allowsPeer([100, 72, 1, 9]))
-        XCTAssertFalse(config.allowsPeer([100, 72, 1, 10]))
-        XCTAssertFalse(config.allowsPeer([127, 0, 0, 1]))
-        func request(origin: String, key: String, host: String = "100.72.1.5:11235") throws -> AppBridgeRequest {
+        XCTAssertEqual(config.bindAddress, "127.0.0.1")
+        XCTAssertFalse(config.allowsPeer([100, 72, 1, 9]))
+        XCTAssertTrue(config.allowsPeer([127, 0, 0, 1]))
+        func request(origin: String, key: String, host: String = "127.0.0.1:11235") throws -> AppBridgeRequest {
             try XCTUnwrap(AppBridgeRequest.parse(Data("GET /app/v1/chats HTTP/1.1\r\nHost: \(host)\r\nOrigin: \(origin)\r\nAuthorization: Basic cHJveHk=\r\nX-App-Bridge-Key: \(key)\r\n\r\n".utf8)))
         }
         XCTAssertEqual(config.authorize(try request(origin: "https://studio.example.test", key: token)), 200)
         XCTAssertEqual(config.authorize(try request(origin: "https://studio.example.test", key: "wrong")), 401)
         XCTAssertEqual(config.authorize(try request(origin: "https://wrong.example.test", key: token)), 403)
         XCTAssertEqual(config.authorize(try request(origin: "https://studio.example.test", key: token, host: "wrong.example.test")), 403)
-        XCTAssertFalse(AppBridgeConfiguration(token: token, allowedOrigins: ["https://studio.example.test"], allowTurns: true, listenAddress: "0.0.0.0", trustedProxyAddresses: ["100.72.1.9"]).isValid)
-        XCTAssertFalse(AppBridgeConfiguration(token: token, allowedOrigins: ["https://studio.example.test"], allowTurns: true, listenAddress: "100.72.1.5").isValid)
-        XCTAssertFalse(AppBridgeConfiguration(token: token, allowedOrigins: ["http://studio.example.test"], allowTurns: true, listenAddress: "100.72.1.5", trustedProxyAddresses: ["100.72.1.9"]).isValid)
-        XCTAssertTrue(AppBridgeConfiguration(token: token, allowedOrigins: ["http://localhost:11234"], allowTurns: false).allowsPeer([127, 0, 0, 1]))
     }
 
     func testLibraryDoesNotFollowSymlinksOrAcceptPaths() throws {

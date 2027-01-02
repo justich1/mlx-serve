@@ -118,7 +118,7 @@
   <h1>{t("Mac workspace")}</h1>
   {#if !client}
     <p>{t("Connect to the native app using its separate App Bridge key. The key stays in this page only.")}</p>
-    <p>{t("Use the existing HTTPS Studio address when connected through a reverse proxy.")}</p>
+    <p>{t("Use the existing Studio address. No separate reverse proxy route is required.")}</p>
     <form novalidate onsubmit={(e) => { e.preventDefault(); void connect(); }}>
       <label>{t("App Bridge URL")} <input aria-label={t("App Bridge URL")} bind:value={url} type="url" autocomplete="off" /></label>
       <label>{t("App Bridge key")} <input aria-label={t("App Bridge key")} bind:value={key} type="password" autocomplete="off" /></label>

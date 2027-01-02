@@ -18,7 +18,7 @@ describe("App Bridge", () => {
   it("defaults to the same HTTPS proxy including the mount prefix, never plain remote HTTP", () => {
     expect(defaultBridgeURL({origin:"https://studio.example.test",pathname:"/"})).toBe("https://studio.example.test");
     expect(defaultBridgeURL({origin:"https://studio.example.test",pathname:"/mlx/index.html"})).toBe("https://studio.example.test/mlx");
-    expect(defaultBridgeURL({origin:"http://localhost:11234",pathname:"/"})).toBe("http://127.0.0.1:11235");
+    expect(defaultBridgeURL({origin:"http://localhost:11234",pathname:"/"})).toBe("http://localhost:11234");
     expect(defaultBridgeURL({origin:"http://192.168.1.5:11234",pathname:"/"})).toBe("");
   });
   it("keeps the proxy session cookie on the same origin without replacing its Authorization header", async () => {
