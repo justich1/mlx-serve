@@ -214,6 +214,13 @@ const ZH: Record<string, string> = {
   "Attach an image or generate one in this conversation first.":
     "请先附加图像，或在此对话中生成图像。",
   "Attach at most four reference images.": "最多附加四张参考图像。",
+  "Attach files": "附加文件",
+  "Remove file": "移除文件",
+  "Attach up to 8 files, 8 MiB total.": "最多附加 8 个文件，总计 8 MiB。",
+  "Empty files cannot be attached.": "不能附加空文件。",
+  "Cannot read attachment. Select an image, a text file or a PDF with extractable text.": "无法读取附件。请选择图片、文本文件或可提取文本的 PDF。",
+  "Attachment exceeds the upload or text size limit.": "附件超过上传或文本大小限制。",
+  "Could not save attachment on the Mac.": "无法在 Mac 上保存附件。",
   "Attach image": "附加图像",
   "Attach up to four images per message.": "每条消息最多附加四张图像。",
   "Attached image": "附加的图像",

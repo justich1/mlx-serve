@@ -38,6 +38,11 @@ enum TextAttachment {
     static func read(_ url: URL) -> String? {
         guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 0, size <= maxBytes,
               let data = try? Data(contentsOf: url) else { return nil }
+        return decode(data)
+    }
+
+    static func decode(_ data: Data) -> String? {
+        guard !data.isEmpty, data.count <= maxBytes else { return nil }
         let utf16 = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
         let text: String?
         if utf16 {

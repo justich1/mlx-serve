@@ -7,10 +7,16 @@ const sendError = @import("errors.zig").sendErrorResponse;
 const monoMs = @import("../../sdk/util/crt.zig").monotonicMs;
 
 pub const max_body = 64 * 1024;
+pub const max_turn_body = 12 * 1024 * 1024;
 pub const max_head = 16 * 1024;
 
 pub fn ownsPath(path: []const u8) bool {
     return std.mem.startsWith(u8, path, "/app/v1/");
+}
+
+pub fn bodyLimit(path: []const u8) usize {
+    if (std.mem.startsWith(u8, path, "/app/v1/chats/") and std.mem.endsWith(u8, path, "/turns") and allowed("POST", path)) return max_turn_body;
+    return max_body;
 }
 
 fn eq(a: []const u8, b: []const u8) bool {
@@ -75,7 +81,7 @@ fn uniqueHeader(headers: []const u8, name: []const u8) !?[]const u8 {
 
 fn buildHead(buf: []u8, method: []const u8, path: []const u8, headers: []const u8, body_len: usize) ![]const u8 {
     if (!allowed(method, path)) return error.UnknownRoute;
-    if (body_len > max_body) return error.TooLarge;
+    if (body_len > bodyLimit(path)) return error.TooLarge;
     if ((try uniqueHeader(headers, "transfer-encoding")) != null) return error.InvalidRequest;
     const declared = if (try uniqueHeader(headers, "content-length")) |n|
         std.fmt.parseInt(usize, n, 10) catch return error.InvalidRequest
@@ -109,7 +115,7 @@ pub fn handle(allocator: std.mem.Allocator, conn: *Conn, method: []const u8, pat
     const head = buildHead(&head_buf, method, path, headers, body.len) catch |err| {
         return switch (err) {
             error.UnknownRoute => sendError(allocator, conn, "404 Not Found", "not_found", "Unknown App Bridge endpoint", 404),
-            error.TooLarge => sendError(allocator, conn, "413 Payload Too Large", "invalid_request_error", "App Bridge body exceeds 64 KiB", 413),
+            error.TooLarge => sendError(allocator, conn, "413 Payload Too Large", "invalid_request_error", "App Bridge request exceeds the route size limit", 413),
             error.Unauthorized => sendError(allocator, conn, "401 Unauthorized", "authentication_error", "Missing or invalid App Bridge key", 401),
             else => sendError(allocator, conn, "400 Bad Request", "invalid_request_error", "Invalid App Bridge request", 400),
         };
@@ -218,6 +224,9 @@ test "App Bridge relay preserves POST length and refuses malformed framing" {
     const head = try buildHead(&buf, "POST", path, headers, 2);
     try t.expect(std.mem.indexOf(u8, head, "Content-Length: 2\r\n") != null);
     try t.expectError(error.InvalidRequest, buildHead(&buf, "POST", path, headers, 3));
-    try t.expectError(error.TooLarge, buildHead(&buf, "POST", path, headers, max_body + 1));
+    try t.expectEqual(max_turn_body, bodyLimit(path));
+    try t.expectEqual(max_body, bodyLimit("/app/v1/chats"));
+    try t.expectEqual(max_body, bodyLimit("/app/v1/chats/not-a-uuid/turns"));
+    try t.expectError(error.TooLarge, buildHead(&buf, "POST", path, headers, max_turn_body + 1));
     try t.expectError(error.InvalidRequest, buildHead(&buf, "POST", path, headers ++ "Origin: https://foo.test\x01\r\n", 2));
 }

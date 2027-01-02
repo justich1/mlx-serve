@@ -84,6 +84,7 @@ enum AppBridgeAPI {
         let content: String
         let timestamp: Date
         let streaming: Bool
+        let imageNames: [String]?
         let toolCalls: [ToolCall]?
         let truncationNotice: TruncationNotice.Notice?
         let errorNotice: ChatErrorNotice?
@@ -94,6 +95,12 @@ enum AppBridgeAPI {
             content = message.content
             timestamp = message.timestamp
             streaming = message.isStreaming
+            imageNames = message.images?.map { image in
+                guard let path = image.path else { return "image" }
+                let filename = (path as NSString).lastPathComponent
+                let prefix = image.id.uuidString + "_"
+                return filename.hasPrefix(prefix) ? String(filename.dropFirst(prefix.count)) : filename
+            }
             self.toolCalls = toolCalls.isEmpty ? nil : toolCalls
             truncationNotice = message.truncationNotice
             errorNotice = message.errorNotice
@@ -162,7 +169,7 @@ enum AppBridgeAPI {
                 }
             }
             guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                  message.isStreaming || !calls.isEmpty || message.truncationNotice != nil ||
+                  message.isStreaming || !(message.images ?? []).isEmpty || !calls.isEmpty || message.truncationNotice != nil ||
                   message.errorNotice != nil else { return nil }
             return Message(message, toolCalls: calls)
         }

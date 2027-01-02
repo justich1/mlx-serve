@@ -30,7 +30,7 @@ describe("Mac workspace", () => {
       if (!url.pathname.startsWith("/app/v1/")) return baseFetch(input, init);
       native.push({path:url.pathname, method:init.method ?? "GET", body:init.body, auth:new Headers(init.headers).get("X-App-Bridge-Key")});
       const json = (body:unknown) => new Response(JSON.stringify(body));
-      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.create","chats.stop","tools.approve","agents.list","library.list"]});
+      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.attachments","chats.create","chats.stop","tools.approve","agents.list","library.list"]});
       if (url.pathname.endsWith("/agents")) return json({agents:[{id:"agent",name:"Native agent"}]});
       if (url.pathname.endsWith("/chats")) {
         if (init.method === "POST") {
@@ -84,6 +84,23 @@ describe("Mac workspace", () => {
     expect(ui!.app.chat.c.sessions.some(s => s.id === "native")).toBe(false);
     expect(native.filter(r => r.path.endsWith("/capabilities"))).toHaveLength(1);
     expect(native.every(r => r.auth === key)).toBe(true);
+    const input = ui!.q<HTMLInputElement>("#native-attachments")!;
+    expect(input).not.toBeNull();
+    const file = new File(["hello"], "notes.txt", {type:"text/plain"});
+    Object.defineProperty(input, "files", { configurable:true, value:[file] });
+    input.dispatchEvent(new Event("change", { bubbles:true }));
+    await vi.waitFor(() => expect(ui!.q(".native-attachments")?.textContent).toContain("notes.txt"));
+    const dropped = new File(["drop"], "dropped.txt", {type:"text/plain"});
+    const drop = new Event("drop", {bubbles:true, cancelable:true});
+    Object.defineProperty(drop, "dataTransfer", {value:{files:[dropped]}});
+    ui!.q(".live-chat")!.dispatchEvent(drop);
+    await vi.waitFor(() => expect(ui!.q(".native-attachments")?.textContent).toContain("dropped.txt"));
+    await ui.click(ui!.qa(".native-attachments button")[1]!);
+    await vi.waitFor(() => expect(ui!.q(".native-attachments")?.textContent).not.toContain("dropped.txt"));
+    await ui.click("#chat-send");
+    await vi.waitFor(() => expect(native.some(r => r.path.endsWith("/turns") && JSON.parse(String(r.body)).attachments?.[0]?.data === "aGVsbG8=")).toBe(true));
+    await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
+    expect(ui!.q(".native-attachments")).toBeNull();
     await ui.type("#chat-input","Continue native chat");
     await ui.click("#chat-send");
     await vi.waitFor(() => expect(native.some(r => r.path === "/app/v1/chats/native/turns" && r.method === "POST")).toBe(true));

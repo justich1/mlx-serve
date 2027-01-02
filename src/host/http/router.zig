@@ -151,7 +151,7 @@ pub const max_cache_export_bytes: usize = max_cache_transfer_body_bytes;
 /// history carries its screenshots the same way. Only a decision prompt is small.
 pub fn maxRequestBytesFor(target: []const u8) usize {
     const path = target[0 .. std.mem.indexOfScalar(u8, target, '?') orelse target.len];
-    if (app_bridge.ownsPath(path)) return app_bridge.max_body + app_bridge.max_head;
+    if (app_bridge.ownsPath(path)) return app_bridge.bodyLimit(path) + app_bridge.max_head;
     if (isRoute(path, "/v1/cache/import")) return max_cache_transfer_body_bytes + 16 * 1024;
     if (cache_rdma.isRdmaPath(path)) return 1024 * 1024;
     for ([_][]const u8{ "/v1/images/", "/v1/video/", "/v1/audio/", "/v1/3d/" }) |p|
@@ -1118,6 +1118,7 @@ test "isStatusRoute: only /props reaches the shared release" {
 test "App Bridge body cap is isolated from model requests" {
     try std.testing.expectEqual(@as(usize, app_bridge.max_head + app_bridge.max_body), maxRequestBytesFor("/app/v1/chats"));
     try std.testing.expectEqual(@as(usize, app_bridge.max_head + app_bridge.max_body), maxRequestBytesFor("/app/v1/chats?bad=1"));
+    try std.testing.expectEqual(@as(usize, app_bridge.max_head + app_bridge.max_turn_body), maxRequestBytesFor("/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/turns"));
     try std.testing.expectEqual(max_request_bytes, maxRequestBytesFor("/v1/chat/completions"));
 }
 

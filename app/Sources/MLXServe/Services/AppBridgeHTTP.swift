@@ -10,6 +10,16 @@ struct AppBridgeRequest {
     enum Invalid: Error { case framing }
     static let maxHeader = 16 * 1024
     static let maxBody = 64 * 1024
+    static let maxTurnBody = 12 * 1024 * 1024
+
+    static func bodyLimit(method: String, path: String) -> Int {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        if method == "POST", parts.count == 6, parts[1] == "app", parts[2] == "v1",
+           parts[3] == "chats", UUID(uuidString: String(parts[4])) != nil, parts[5] == "turns" {
+            return maxTurnBody
+        }
+        return maxBody
+    }
 
     static func parse(_ data: Data) throws -> Self? {
         guard let split = data.range(of: Data("\r\n\r\n".utf8)) else {
@@ -33,7 +43,7 @@ struct AppBridgeRequest {
             headers[name] = value
         }
         guard headers["transfer-encoding"] == nil, headers["host"] != nil,
-              let n = Int(headers["content-length"] ?? "0"), n >= 0, n <= maxBody else { throw Invalid.framing }
+              let n = Int(headers["content-length"] ?? "0"), n >= 0, n <= bodyLimit(method: String(first[0]), path: String(first[1])) else { throw Invalid.framing }
         let size = data.count - split.upperBound
         guard size <= n else { throw Invalid.framing }
         guard size == n else { return nil }

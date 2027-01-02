@@ -1,4 +1,4 @@
-import { BridgeClient, defaultBridgeURL, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile } from "../core/app-bridge";
+import { BridgeClient, defaultBridgeURL, MAX_NATIVE_ATTACHMENTS, MAX_NATIVE_ATTACHMENT_BYTES, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile } from "../core/app-bridge";
 import { t } from "../i18n/i18n";
 
 const idle = (): MacTurnState => ({ active: false, approvalPending: false, approvals: [] });
@@ -16,12 +16,14 @@ export class MacWorkspace {
   messages = $state<MacMessage[]>([]);
   turn = $state<MacTurnState>(idle());
   draft = $state("");
+  attachments = $state.raw<File[]>([]);
   tools = $state(false);
   error = $state("");
   busy = $state(false);
   loading = $state(false);
   writable = $derived(this.caps.includes("chats.send"));
   canCreate = $derived(this.caps.includes("chats.create"));
+  canAttach = $derived(this.writable && this.caps.includes("chats.attachments") && (this.selected || this.canCreate) && !this.busy && !this.loading && !this.turn.active);
   title = $derived(this.chats.find(row => row.id === this.selected)?.title);
   private polling = false;
   private generation = 0;
@@ -64,7 +66,7 @@ export class MacWorkspace {
     this.revision++;
     this.client = undefined;
     this.caps = []; this.chats = []; this.agents = []; this.files = [];
-    this.selected = ""; this.agent = ""; this.messages = []; this.draft = ""; this.error = "";
+    this.selected = ""; this.agent = ""; this.messages = []; this.draft = ""; this.attachments = []; this.error = "";
     this.turn = idle(); this.tools = false; this.busy = false; this.loading = false;
   }
 
@@ -72,7 +74,7 @@ export class MacWorkspace {
     this.revision++;
     const selection = ++this.selection;
     this.selected = id;
-    this.messages = []; this.draft = ""; this.error = ""; this.turn = idle();
+    this.messages = []; this.draft = ""; this.attachments = []; this.error = ""; this.turn = idle();
     this.tools = this.chats.find(row => row.id === id)?.mode === "agent";
     this.loading = !!id;
     try { await this.refreshChat(); }
@@ -117,9 +119,25 @@ export class MacWorkspace {
     if (c === this.client) this.files = found.files;
   }
 
+  addAttachments(files: readonly File[]) {
+    if (!this.canAttach) return;
+    const all = [...this.attachments, ...files];
+    if (all.length > MAX_NATIVE_ATTACHMENTS || all.reduce((n, file) => n + file.size, 0) > MAX_NATIVE_ATTACHMENT_BYTES) {
+      this.error = t("Attach up to 8 files, 8 MiB total.");
+      return;
+    }
+    if (files.some(file => !file.size)) { this.error = t("Empty files cannot be attached."); return; }
+    this.attachments = all;
+    this.error = "";
+  }
+
+  removeAttachment(index: number) {
+    if (this.canAttach) this.attachments = this.attachments.filter((_, i) => i !== index);
+  }
+
   async send() {
-    const c = this.client, text = this.draft.trim(), tools = this.tools;
-    if (!c || !text || !this.writable || this.turn.active || this.loading) return;
+    const c = this.client, text = this.draft.trim(), tools = this.tools, attachments = this.attachments;
+    if (!c || (!text && !attachments.length) || !this.writable || this.turn.active || this.loading) return;
     let id = this.selected;
     let selection = this.selection;
     if (!id) {
@@ -132,9 +150,10 @@ export class MacWorkspace {
       // Preserve the draft and tool choice until the native engine accepts the turn.
       this.chats = [...this.chats, { id, title: "New Chat", updatedAt: new Date().toISOString(), agentId: this.agent || undefined }];
     }
-    await c.send(id, text, tools);
+    await c.send(id, text, tools, attachments);
     if (c === this.client && selection === this.selection) {
       this.draft = "";
+      this.attachments = [];
       await this.refreshChat();
     }
     await this.refresh(false);

@@ -54,4 +54,12 @@ describe("App Bridge", () => {
       method: "POST", body: JSON.stringify({text: "hello", tools: true})
     }));
   });
+  it("sends selected binary files with the native turn, preserving the filename and exact bytes", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ok:true})));
+    const bridge = new BridgeClient("http://localhost:11235", token, fetcher);
+    await bridge.send("test", "", true, [new File([new Uint8Array([0, 255, 65])], "příloha.png")]);
+    expect(fetcher).toHaveBeenCalledWith("http://localhost:11235/app/v1/chats/test/turns", expect.objectContaining({
+      body: JSON.stringify({text:"", tools:true, attachments:[{name:"příloha.png", data:"AP9B"}]})
+    }));
+  });
 });

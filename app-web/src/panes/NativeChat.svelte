@@ -9,9 +9,22 @@
 
   let { app }: { app: App } = $props();
   const mac = $derived(app.mac);
-  const visibleMessages = $derived(mac.messages.filter(m => m.content.trim() || m.streaming || m.toolCalls?.length || m.truncationNotice || m.errorNotice));
+  const visibleMessages = $derived(mac.messages.filter(m => m.content.trim() || m.imageNames?.length || m.streaming || m.toolCalls?.length || m.truncationNotice || m.errorNotice));
   const populated = $derived(!!visibleMessages.length || mac.turn.active || mac.loading);
-  const canSend = $derived(mac.writable && (mac.selected || mac.canCreate) && !!mac.draft.trim() && !mac.loading && !mac.busy);
+  const canSend = $derived(mac.writable && (mac.selected || mac.canCreate) && (!!mac.draft.trim() || !!mac.attachments.length) && !mac.loading && !mac.busy);
+  let picker = $state<HTMLInputElement>();
+  function onDragOver(event: DragEvent) {
+    if (event.dataTransfer?.types.includes("Files")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = mac.canAttach ? "copy" : "none";
+    }
+  }
+  function onDrop(event: DragEvent) {
+    if (event.dataTransfer?.files.length) {
+      event.preventDefault();
+      mac.addAttachments(Array.from(event.dataTransfer.files));
+    }
+  }
   let transcript = $state<HTMLElement>();
   let follow = $state(true);
   let input = $state<HTMLTextAreaElement>();
@@ -45,7 +58,7 @@
   }
 </script>
 
-<section class="chat-screen live-chat" class:has-messages={populated} aria-label={t("Chat")}>
+<section class="chat-screen live-chat" class:has-messages={populated} aria-label={t("Chat")} ondragover={onDragOver} ondrop={onDrop}>
   {#if !mac.client}
     <button class="chip" onclick={() => app.go("mac")}>{t("Connect")}</button>
   {:else}
@@ -57,6 +70,9 @@
       {#each visibleMessages as m (m.id)}
         <article class="message {m.role === "user" ? "user" : "assistant"}">
           <div class="message-body">
+            {#each m.imageNames ?? [] as name}
+              <span class="native-attachment"><Icon name="paperclip" /><span>{name}</span></span>
+            {/each}
             {#if m.content.trim()}
               <div class="message-text" class:markdown={m.role === "assistant"}>
                 {#if m.role === "assistant"}<Markdown source={m.content} />{:else}{m.content}{/if}
@@ -136,10 +152,24 @@
       <div class="jump-latest-row"><button id="jump-latest" hidden={follow} onclick={bottom}>{t("Jump to the latest message ↓")}</button></div>
       {#if mac.writable && (mac.selected || mac.canCreate)}
         <div class="composer">
+          {#if mac.attachments.length}
+            <div class="native-attachments">
+              {#each mac.attachments as file, i (i)}
+                <span class="native-attachment"><Icon name="paperclip" /><span title={file.name}>{file.name}</span><button aria-label={t("Remove file")} disabled={!mac.canAttach} onclick={() => mac.removeAttachment(i)}><Icon name="x" /></button></span>
+              {/each}
+            </div>
+          {/if}
           <textarea id="chat-input" rows="1" aria-label={t("Message")} placeholder={t("Ask me anything…")} bind:this={input} bind:value={mac.draft} disabled={mac.turn.active || mac.busy || mac.loading} onkeydown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
           }}></textarea>
           <div class="composer-tools">
+            {#if mac.caps.includes("chats.attachments")}
+              <input id="native-attachments" type="file" multiple hidden bind:this={picker} onchange={() => {
+                if (picker?.files) mac.addAttachments(Array.from(picker.files));
+                if (picker) picker.value = "";
+              }} />
+              <button class="icon-button" aria-label={t("Attach files")} title={t("Attach files")} disabled={!mac.canAttach} onclick={() => picker?.click()}><Icon name="paperclip" /></button>
+            {/if}
             <button class="icon-button" id="chat-tools" aria-label={t("Enable native tools for this turn")} title={t("Agent settings and disabled tools still apply. Approval follows Mac settings.")} aria-pressed={mac.tools} disabled={mac.busy || mac.turn.active || mac.loading} onclick={() => mac.tools = !mac.tools}><Icon name="wrench" /></button>
             {#if !mac.selected}
               <label class="composer-model"><Icon name="cpu" /><select aria-label={t("Agent")} bind:value={mac.agent} onchange={() => mac.tools = !!mac.agent} disabled={mac.busy}><option value="">{t("No agent")}</option>{#each mac.agents as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></label>
@@ -160,6 +190,10 @@
 </section>
 
 <style>
+  .native-attachments { display: flex; flex-wrap: wrap; gap: .375rem; padding: .5rem; }
+  .native-attachment { display: inline-flex; align-items: center; gap: .375rem; max-width: 100%; padding: .375rem; border: .0625rem solid var(--separator); border-radius: .5rem; font-size: .75rem; }
+  .native-attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .native-attachment button { flex-shrink: 0; }
   .native-tool-status { margin-left: auto; flex-shrink: 0; }
   .native-tool-status + .tool-chevron { margin-left: 0; }
   .native-notice { display: flex; align-items: flex-start; gap: .375rem; color: var(--text-secondary); font-size: .75rem; margin: .5rem 0; overflow-wrap: anywhere; }

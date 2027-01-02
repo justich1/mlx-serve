@@ -32,7 +32,7 @@ final class AppBridgeLiveAPI {
         let approvals: [Approval]
     }
     private struct NewChat: Decodable { let agentId: UUID? }
-    private struct Turn: Decodable { let text: String; let tools: Bool? }
+    private struct Turn: Decodable { let text: String; let tools: Bool?; let attachments: [AppBridgeAttachment]? }
     private struct Decision: Decodable { let allow: Bool }
     private struct Created: Encodable { let id: UUID }
     private struct Failure: Encodable { let error: String }
@@ -66,7 +66,7 @@ final class AppBridgeLiveAPI {
         let method = request.method
         if method == "GET" && path == "/app/v1/capabilities" {
             var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download"]
-            if allowTurns { caps += ["chats.create", "chats.send", "chats.stop", "tools.approve"] }
+            if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.stop", "tools.approve"] }
             return json(200, Capabilities(capabilities: caps))
         }
         if method == "GET" && path == "/app/v1/agents" {
@@ -129,7 +129,16 @@ final class AppBridgeLiveAPI {
                 guard !engine.activeTurnSessionIds.contains(id) else { return fail(409, "turn_active") }
                 guard app.server.status == .running else { return fail(503, "server_not_running") }
                 guard let turn = try? JSONDecoder().decode(Turn.self, from: request.body),
-                      !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return fail(400, "empty_message") }
+                      !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(turn.attachments ?? []).isEmpty else { return fail(400, "empty_message") }
+                let prepared: AppBridgeAttachment.Prepared
+                do { prepared = try AppBridgeAttachment.prepare(turn.attachments ?? []) }
+                catch AppBridgeAttachment.Invalid.limit { return fail(413, "attachment_limit") }
+                catch { return fail(400, "attachment_invalid") }
+                let images: [ChatImage]?
+                do { images = try AppBridgeAttachment.storeImages(prepared.images) }
+                catch { return fail(500, "attachment_storage_failed") }
+                let text = [prepared.preamble, turn.text.trimmingCharacters(in: .whitespacesAndNewlines)]
+                    .filter { !$0.isEmpty }.joined(separator: "\n\n")
                 let resolved = app.resolvedAgentSettings(agentId: session.agentId,
                     toolsEnabled: turn.tools ?? (session.mode == .agent),
                     mcpEnabled: session.useMCP, thinkingEnabled: session.enableThinking,
@@ -141,7 +150,7 @@ final class AppBridgeLiveAPI {
                 // preference can authorize unattended web tool calls.
                 config.autoApprove = false
                 engine.approvals.rearm(id)
-                engine.runTurn(sessionId: id, userText: turn.text, images: nil, videos: nil, audio: nil, config: config) { [weak self] tc in
+                engine.runTurn(sessionId: id, userText: text, images: images, videos: nil, audio: nil, config: config) { [weak self] tc in
                     guard let self else { return false }
                     if AppBridgeToolApproval.allowsAutomaticApproval(allowTurns: self.allowTurns,
                             agentAsksEveryTime: resolved.asksEveryTime) {

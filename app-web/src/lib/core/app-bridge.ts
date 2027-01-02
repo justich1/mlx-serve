@@ -1,11 +1,15 @@
+import { t } from "../i18n/i18n";
 import { pageServer } from "./console";
+
+export const MAX_NATIVE_ATTACHMENTS = 8;
+export const MAX_NATIVE_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
 export type BridgeCapabilities = { version: number; capabilities: string[] };
 export type MacChat = { id: string; title: string; updatedAt: string; agentId?: string; mode?: string };
 export type MacToolCall = { id: string; name: string; arguments: string; argumentsTruncated?: boolean; result?: string; resultTruncated?: boolean; running: boolean };
 export type MacTruncationNotice = { cause: "repetitionLoop" | "maxTokens"; maxTokens: number };
 export type MacErrorNotice = { kind: "contextOverflow" | "generic"; message: string; neededTokens?: number; contextLength?: number };
-export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean; toolCalls?: MacToolCall[]; truncationNotice?: MacTruncationNotice; errorNotice?: MacErrorNotice };
+export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean; imageNames?: string[]; toolCalls?: MacToolCall[]; truncationNotice?: MacTruncationNotice; errorNotice?: MacErrorNotice };
 export type MacAgent = { id: string; name: string };
 export type MacApproval = { id: string; sessionId: string; tool: string; arguments: string; canApprove: boolean };
 export type MacTurnState = { active: boolean; approvalPending: boolean; approvals: MacApproval[] };
@@ -43,7 +47,13 @@ export class BridgeClient {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       credentials: new URL(this.base).origin === location.origin ? "same-origin" : "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(60000),
     });
-    if (!response.ok) throw Error("App Bridge HTTP " + response.status);
+    if (!response.ok) {
+      const failure = await response.json().catch(() => null);
+      if (failure?.error === "attachment_invalid") throw Error(t("Cannot read attachment. Select an image, a text file or a PDF with extractable text."));
+      if (failure?.error === "attachment_limit" || response.status === 413) throw Error(t("Attachment exceeds the upload or text size limit."));
+      if (failure?.error === "attachment_storage_failed") throw Error(t("Could not save attachment on the Mac."));
+      throw Error("App Bridge HTTP " + response.status);
+    }
     return response;
   }
 
@@ -56,7 +66,19 @@ export class BridgeClient {
   chat(id: string) { return this.json<{ chat: MacChat; messages: MacMessage[] }>("/chats/" + encodeURIComponent(id)); }
   state(id: string) { return this.json<MacTurnState>("/chats/" + encodeURIComponent(id) + "/state"); }
   create(agentId?: string) { return this.json<{ id: string }>("/chats", { agentId: agentId || null }); }
-  send(id: string, text: string, tools: boolean) { return this.json<{ ok: boolean }>("/chats/" + encodeURIComponent(id) + "/turns", { text, tools }); }
+  async send(id: string, text: string, tools: boolean, files: readonly File[] = []) {
+    if (files.length > MAX_NATIVE_ATTACHMENTS || files.reduce((n, file) => n + file.size, 0) > MAX_NATIVE_ATTACHMENT_BYTES)
+      throw Error("Attachment limit exceeded");
+    const attachments = [];
+    for (const file of files) {
+      // Bounded chunks avoid overflowing the JS argument stack for larger images.
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let raw = "";
+      for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      attachments.push({ name: file.name, data: btoa(raw) });
+    }
+    return this.json<{ ok: boolean }>("/chats/" + encodeURIComponent(id) + "/turns", { text, tools, ...(attachments.length ? { attachments } : {}) });
+  }
   stop(id: string) { return this.json<{ ok: boolean }>("/chats/" + encodeURIComponent(id) + "/stop", {}); }
   approve(id: string, allow: boolean) { return this.json<{ ok: boolean }>("/approvals/" + encodeURIComponent(id), { allow }); }
   files() { return this.json<{ files: MacFile[] }>("/library"); }

@@ -104,6 +104,21 @@ final class AppBridgeAPITests: XCTestCase {
         XCTAssertFalse(body.contains("tool summary"))
     }
 
+    func testImageOnlyMessageKeepsFilenameWithoutExposingNativePath() throws {
+        var chat = ChatSession()
+        var message = ChatMessage(role: .user, content: "")
+        var image = ChatImage(data: Data([1]))
+        image.path = "/private/attachments/\(image.id.uuidString)_photo.png"
+        message.images = [image]
+        chat.messages = [message]
+        let reply = AppBridgeAPI.handle(method: "GET", path: "/app/v1/chats/" + chat.id.uuidString,
+                                        authorization: .readChats) { [chat] }
+        let messages = try XCTUnwrap(try json(reply)["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages.first?["imageNames"] as? [String], ["photo.png"])
+        XCTAssertFalse(String(decoding: reply.body, as: UTF8.self).contains("/private/attachments"))
+    }
+
     func testNoticesSurviveEmptyAssistantMessages() throws {
         var chat = ChatSession()
         var stopped = ChatMessage(role: .assistant, content: "")

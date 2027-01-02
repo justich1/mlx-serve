@@ -31,6 +31,20 @@ final class AppBridgeTransportTests: XCTestCase {
         XCTAssertFalse(allowed(), "Disabling in Settings applies to subsequent calls")
     }
 
+    func testAttachmentTurnLimitsAndNativeTextPreamble() throws {
+        let path = "/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/turns"
+        XCTAssertGreaterThan(AppBridgeRequest.bodyLimit(method: "POST", path: path), AppBridgeRequest.maxBody)
+        XCTAssertEqual(AppBridgeRequest.bodyLimit(method: "POST", path: "/app/v1/chats"), AppBridgeRequest.maxBody)
+        XCTAssertEqual(AppBridgeRequest.bodyLimit(method: "GET", path: path), AppBridgeRequest.maxBody)
+        let upload = AppBridgeAttachment(name: "notes.txt", data: Data("hello".utf8))
+        let prepared = try AppBridgeAttachment.prepare([upload])
+        XCTAssertEqual(prepared.preamble, TextAttachment.block(name: "notes.txt", text: "hello"))
+        XCTAssertTrue(prepared.images.isEmpty)
+        XCTAssertThrowsError(try AppBridgeAttachment.prepare([.init(name: "../notes.txt", data: Data("hello".utf8))]))
+        XCTAssertThrowsError(try AppBridgeAttachment.prepare([.init(name: "notes.txt", data: Data([0, 1]))]))
+        XCTAssertThrowsError(try AppBridgeAttachment.prepare(Array(repeating: upload, count: 9)))
+    }
+
     func testRequestParsingAndFraming() throws {
         let header = "POST /app/v1/chats HTTP/1.1\r\nHost: 127.0.0.1:11235\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n"
         XCTAssertNil(try AppBridgeRequest.parse(Data(header.utf8)))
