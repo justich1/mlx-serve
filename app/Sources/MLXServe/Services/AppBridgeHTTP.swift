@@ -45,36 +45,8 @@ struct AppBridgeConfiguration: Decodable {
     let token: String
     let allowedOrigins: [String]
     let allowTurns: Bool
-    let listenAddress: String?
-    let trustedProxyAddresses: [String]?
-
-    init(token: String, allowedOrigins: [String], allowTurns: Bool,
-         listenAddress: String? = nil, trustedProxyAddresses: [String]? = nil) {
-        self.token = token
-        self.allowedOrigins = allowedOrigins
-        self.allowTurns = allowTurns
-        self.listenAddress = listenAddress
-        self.trustedProxyAddresses = trustedProxyAddresses
-    }
-
-    var bindAddress: String { listenAddress ?? "127.0.0.1" }
-
-    // Only canonical IPv4 literals: no DNS, CIDR, wildcard or public bind.
-    private static func ipv4(_ value: String) -> [UInt8]? {
-        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 4 else { return nil }
-        let bytes = parts.compactMap { part -> UInt8? in
-            guard let byte = UInt8(part), String(byte) == String(part) else { return nil }
-            return byte
-        }
-        return bytes.count == 4 ? bytes : nil
-    }
-
-    private static func privateAddress(_ a: [UInt8]) -> Bool {
-        guard a.count == 4 else { return false }
-        return a[0] == 10 || (a[0] == 172 && (16...31).contains(a[1])) ||
-               (a[0] == 192 && a[1] == 168) || (a[0] == 100 && (64...127).contains(a[1]))
-    }
+    // Legacy private-interface settings in existing JSON are ignored.
+    var bindAddress: String { "127.0.0.1" }
 
     private static func validOrigin(_ value: String) -> Bool {
         guard !value.contains("\r"), !value.contains("\n"),
@@ -84,22 +56,13 @@ struct AppBridgeConfiguration: Decodable {
     }
 
     var isValid: Bool {
-        guard token.count == 64,
-              token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-              !allowedOrigins.isEmpty, allowedOrigins.allSatisfy(Self.validOrigin) else { return false }
-        if bindAddress == "127.0.0.1" { return trustedProxyAddresses?.isEmpty ?? true }
-        guard let bind = Self.ipv4(bindAddress), Self.privateAddress(bind),
-              let peers = trustedProxyAddresses, !peers.isEmpty,
-              peers.allSatisfy({ Self.ipv4($0).map(Self.privateAddress) ?? false }),
-              allowedOrigins.contains(where: { $0.hasPrefix("https://") }) else { return false }
-        return true
+        token.count == 64 &&
+            token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) &&
+            !allowedOrigins.isEmpty && allowedOrigins.allSatisfy(Self.validOrigin)
     }
 
     func allowsPeer(_ bytes: [UInt8]) -> Bool {
-        guard isValid else { return false }
-        if bindAddress == "127.0.0.1" { return bytes.count == 4 && bytes[0] == 127 }
-        // Use the accepted TCP peer, not an X-Forwarded-For header supplied by a caller.
-        return (trustedProxyAddresses ?? []).contains { Self.ipv4($0) == bytes }
+        isValid && bytes.count == 4 && bytes[0] == 127
     }
 
     static func load() -> Self? {
@@ -119,7 +82,7 @@ struct AppBridgeConfiguration: Decodable {
     }
 
     func authorize(_ request: AppBridgeRequest) -> Int {
-        let hosts = ["127.0.0.1:11235", "localhost:11235", bindAddress + ":11235"]
+        let hosts = ["127.0.0.1:11235", "localhost:11235"]
         guard isValid, hosts.contains(request.headers["host"] ?? ""), originAllowed(request.headers["origin"]) else { return 403 }
         if request.method == "OPTIONS" { return request.headers["origin"] != nil ? 204 : 403 }
         // Dedicated header coexists with the reverse proxy's own HTTP Basic/session auth.
@@ -135,7 +98,7 @@ struct AppBridgeConfiguration: Decodable {
     }
 }
 
-/// One bounded HTTP request per connection on loopback or an explicitly configured private proxy interface.
+/// One bounded HTTP request per connection on loopback.
 @MainActor
 final class AppBridgeHTTPServer {
     private var listener: NWListener?

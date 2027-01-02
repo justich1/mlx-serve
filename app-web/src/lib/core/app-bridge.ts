@@ -17,11 +17,11 @@ export function bridgeURL(value: string) {
   return url.href.replace(/\/+$/, "");
 }
 
-/** Same-origin HTTPS proxy routes share the Studio mount prefix. */
+/** Use the same server and mount prefix over HTTPS or local HTTP. */
 export function defaultBridgeURL(location: Pick<Location, "origin" | "pathname">) {
   const page = new URL(location.origin);
   if (page.protocol === "https:") return pageServer(location);
-  if (page.protocol === "http:" && ["localhost", "127.0.0.1"].includes(page.hostname)) return "http://127.0.0.1:11235";
+  if (page.protocol === "http:" && ["localhost", "127.0.0.1"].includes(page.hostname)) return pageServer(location);
   return "";
 }
 

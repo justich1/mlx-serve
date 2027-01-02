@@ -89,7 +89,7 @@ Nativní historie, agenti a nastavení jsou v `~/.mlx-serve/`; instalační post
 
 ### Připojení webu k nativní aplikaci (App Bridge)
 
-App Bridge je vypnutý, dokud nevytvoříš konfigurační soubor. Inference API zůstává samostatné. Bridge standardně naslouchá **pouze na 127.0.0.1:11235** a neuznává klíč inference API. Pokud proxy běží na jiném zařízení, můžeš povolit jednu konkrétní privátní IPv4 adresu Macu a pouze konkrétní IP adresy důvěryhodné proxy. Nepovoluje se wildcard ani veřejná adresa.
+App Bridge je vypnutý, dokud nevytvoříš konfigurační soubor. Inference API zůstává samostatné. Bridge naslouchá **pouze interně na 127.0.0.1:11235** a neuznává klíč inference API. Server MLX automaticky předává cesty /app/v1/ z běžného portu 11234 do nativní aplikace; proxy ani VPN se nemění.
 
 Na Macu vytvoř konfiguraci (příkaz nepřepisuje existující klíč):
 
@@ -104,9 +104,9 @@ chmod 600 ~/.mlx-serve/app-bridge.json
 ```
 
 - `allowTurns: false` umožňuje historii, seznam agentů a knihovnu pouze číst. Pro vytváření chatů a odesílání zpráv změň tuto hodnotu na `true` v konfiguraci a restartuj nativní aplikaci.
-- Restartuj MLX-Serve, spusť její server a otevři `http://localhost:11234`. V levé navigaci vyber **Pracovní prostor Macu**, zadej adresu `http://127.0.0.1:11235` a token z konfiguračního souboru. Klíč neukládej veřejně; web ho nedává do URL, localStorage ani IndexedDB.
+- Restartuj MLX-Serve, spusť její server a otevři `http://localhost:11234`. V levé navigaci vyber **Pracovní prostor Macu**, ponech předvyplněnou adresu `http://localhost:11234` a zadej token z konfiguračního souboru. Klíč neukládej veřejně; web ho nedává do URL, localStorage ani IndexedDB.
 - Nové i existující konverzace používají skutečný nativní `ChatTurnEngine`, nikoliv vlastní webový agentní loop. Nativní nastavení a vypnuté nástroje zůstávají platné. Webové tahy nepřebírají automatické schvalování agenta; volání vyžadují výslovné schválení, kromě existujícího bezpečného vyhledávání dokumentů. Ve webu lze schválit jen výzvy vzniklé jeho vlastním tahem; dlouhé argumenty se schvalují na Macu.
-- Pro přístup přes již existující HTTPS proxy nastav cestu `/app/v1/` na App Bridge podle [návodu pro VPN/LAN a reverzní proxy](docs/app-bridge-proxy.md). Běžné Studio, modely a inference API dál používají port 11234. Web na HTTPS automaticky předvyplní svou vlastní adresu včetně případného podadresáře. Přímý nešifrovaný přístup k App Bridge mimo localhost záměrně není podporován.
+- Pro přístup přes již existující HTTPS proxy není potřeba měnit její konfiguraci. Do `allowedOrigins` v konfiguraci App Bridge přidej přesnou HTTPS adresu Studia podle [návodu pro VPN/LAN](docs/app-bridge-proxy.md). Web automaticky předvyplní svou vlastní adresu včetně případného podadresáře. Přímý nešifrovaný přístup k App Bridge mimo localhost záměrně není podporován.
 - Původní webová knihovna (IndexedDB) zůstává oddělená. Sekce **Soubory na Macu** čte generace z `~/.mlx-serve/generations/` a obrázky/zvuk referencované běžnými chaty v `~/.mlx-serve/attachments/`. Neprochází celý disk ani agentní pracovní adresáře; video přílohy ukládají jen vzorkované snímky. Větší soubory jsou v seznamu, ale stahování má zatím limit 64 MiB. Rozhraní nemá mazání ani zápis souborů.
 - Web při odchodu z pracovního prostoru zahodí klíč, nativní tah však běží dál a jeho výsledek se uloží do Macu. Po opětovném připojení lze pokračovat v téže konverzaci.
 
