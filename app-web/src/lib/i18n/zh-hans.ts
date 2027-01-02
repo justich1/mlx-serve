@@ -1382,7 +1382,7 @@ const ZH: Record<string, string> = {
   "Approve": "批准",
   "Deny": "拒绝",
   "Enable native tools for this turn": "为本轮启用原生工具",
-  "Agent settings and disabled tools still apply. Tool calls need approval.": "智能体设置和禁用的工具仍然有效。工具调用需要批准。",
+  "Agent settings and disabled tools still apply. Approval follows Mac settings.": "智能体设置和禁用的工具仍然有效。工具批准遵循 Mac 设置。",
   "Read-only connection": "只读连接",
   "Generated media and saved chat attachments from the Mac. Browser files stay in the original Library.": "来自 Mac 的生成媒体和已保存的聊天附件。浏览器文件仍存放在原来的资料库中。",
   "No files found": "未找到文件",

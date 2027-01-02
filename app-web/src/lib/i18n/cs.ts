@@ -1189,7 +1189,7 @@ const CS: Record<string, string> = {
   "Approve": "Schválit",
   "Deny": "Zamítnout",
   "Enable native tools for this turn": "Povolit nativní nástroje pro tuto zprávu",
-  "Agent settings and disabled tools still apply. Tool calls need approval.": "Nastavení agenta a vypnuté nástroje zůstávají v platnosti. Volání nástrojů vyžaduje schválení.",
+  "Agent settings and disabled tools still apply. Approval follows Mac settings.": "Nastavení agenta a vypnuté nástroje zůstávají v platnosti. Schvalování se řídí nastavením na Macu.",
   "Read-only connection": "Připojení pouze pro čtení",
   "Generated media and saved chat attachments from the Mac. Browser files stay in the original Library.": "Vytvořená média a uložené přílohy chatů z Macu. Soubory prohlížeče zůstávají v původní knihovně.",
   "No files found": "Nenalezeny žádné soubory",

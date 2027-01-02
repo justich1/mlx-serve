@@ -74,7 +74,7 @@
             if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); }
           }}></textarea>
           <div class="composer-tools">
-            <button class="icon-button" id="chat-tools" aria-label={t("Enable native tools for this turn")} title={t("Agent settings and disabled tools still apply. Tool calls need approval.")} aria-pressed={mac.tools} disabled={mac.busy || mac.turn.active || mac.loading} onclick={() => mac.tools = !mac.tools}><Icon name="wrench" /></button>
+            <button class="icon-button" id="chat-tools" aria-label={t("Enable native tools for this turn")} title={t("Agent settings and disabled tools still apply. Approval follows Mac settings.")} aria-pressed={mac.tools} disabled={mac.busy || mac.turn.active || mac.loading} onclick={() => mac.tools = !mac.tools}><Icon name="wrench" /></button>
             {#if !mac.selected}
               <label class="composer-model"><Icon name="cpu" /><select aria-label={t("Agent")} bind:value={mac.agent} onchange={() => mac.tools = !!mac.agent} disabled={mac.busy}><option value="">{t("No agent")}</option>{#each mac.agents as a (a.id)}<option value={a.id}>{a.name}</option>{/each}</select></label>
             {:else}

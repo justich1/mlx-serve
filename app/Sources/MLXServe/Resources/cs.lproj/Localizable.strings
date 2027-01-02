@@ -1087,3 +1087,6 @@
 "1.8x slower" = "1,8× pomalejší";
 "2.9x slower" = "2,9× pomalejší";
 "Speech model" = "Model pro řeč";
+
+"Automatically approve web tools (App Bridge)" = "Automaticky schvalovat webové nástroje (App Bridge)";
+"Trusted web clients can run enabled tools, including commands and file changes, without confirmation. Agents set to ask every time still ask. Applies to subsequent tool calls immediately." = "Důvěryhodní weboví klienti mohou spouštět povolené nástroje včetně příkazů a změn souborů bez potvrzení. Agenti nastavení na schvalování každého volání se budou ptát dál. Změna platí ihned pro další volání nástrojů.";

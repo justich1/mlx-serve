@@ -12,6 +12,25 @@ final class AppBridgeTransportTests: XCTestCase {
         XCTAssertEqual(listener.parameters.requiredLocalEndpoint, .hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port))
     }
 
+    func testWebToolAutoApprovalIsLocalOptInAndRespectsAgentPolicy() throws {
+        let suite = "AppBridgeApprovalTest.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        func allowed(_ writable: Bool = true, _ asksEveryTime: Bool = false) -> Bool {
+            AppBridgeToolApproval.allowsAutomaticApproval(allowTurns: writable,
+                agentAsksEveryTime: asksEveryTime, defaults: defaults)
+        }
+
+        XCTAssertFalse(allowed(), "New installs require approval")
+        defaults.set(true, forKey: AppBridgeToolApproval.defaultsKey)
+        XCTAssertTrue(allowed())
+        XCTAssertFalse(allowed(false), "A read-only bridge cannot approve tools")
+        XCTAssertFalse(allowed(true, true), "An agent that explicitly asks every time still asks")
+        defaults.set(false, forKey: AppBridgeToolApproval.defaultsKey)
+        XCTAssertFalse(allowed(), "Disabling in Settings applies to subsequent calls")
+    }
+
     func testRequestParsingAndFraming() throws {
         let header = "POST /app/v1/chats HTTP/1.1\r\nHost: 127.0.0.1:11235\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n"
         XCTAssertNil(try AppBridgeRequest.parse(Data(header.utf8)))

@@ -1,5 +1,16 @@
 import Foundation
 
+/// A Mac-only preference, checked before each tool dispatch so disabling it
+/// also protects the remainder of an already running web turn.
+enum AppBridgeToolApproval {
+    static let defaultsKey = "appBridgeAutomaticallyApproveTools"
+
+    static func allowsAutomaticApproval(allowTurns: Bool, agentAsksEveryTime: Bool,
+                                        defaults: UserDefaults = .standard) -> Bool {
+        allowTurns && !agentAsksEveryTime && defaults.bool(forKey: defaultsKey)
+    }
+}
+
 /// Adapts the authenticated HTTP transport to the existing app and turn engine.
 @MainActor
 final class AppBridgeLiveAPI {
@@ -126,11 +137,16 @@ final class AppBridgeLiveAPI {
                     disabledTools: ChatSession.disabledToolKinds(session.disabledTools),
                     reasoningEffort: session.reasoningEffort)
                 var config = ChatTurnEngine.TurnConfig.from(resolved, documentIndex: app.documentIndexes[id])
-                // Web turns never inherit silent tool approval from a persona.
+                // Keep the approval callback in the loop: only the local bridge
+                // preference can authorize unattended web tool calls.
                 config.autoApprove = false
                 engine.approvals.rearm(id)
                 engine.runTurn(sessionId: id, userText: turn.text, images: nil, videos: nil, audio: nil, config: config) { [weak self] tc in
                     guard let self else { return false }
+                    if AppBridgeToolApproval.allowsAutomaticApproval(allowTurns: self.allowTurns,
+                            agentAsksEveryTime: resolved.asksEveryTime) {
+                        return true
+                    }
                     var approvalId: UUID?
                     let result = await engine.approvals.request(tc, for: id) { pendingId in
                         approvalId = pendingId

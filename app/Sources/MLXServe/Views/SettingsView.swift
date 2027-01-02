@@ -562,6 +562,9 @@ private struct ResetDefaultsFooter: View {
                                 try GenerationDefaultsFile.save(.init())
                             }
                             appState.serverOptions = SettingsReset.apply(selection, to: appState.serverOptions)
+                            if selection == .all || selection == .category(.server) {
+                                UserDefaults.standard.removeObject(forKey: AppBridgeToolApproval.defaultsKey)
+                            }
                             resetError = nil
                         } catch { resetError = L10n.format("Could not reset generation defaults: %@", error.localizedDescription) }
                     } label: { Text("Reset")
@@ -2106,6 +2109,7 @@ private struct PluginsSectionContent: View {
 private struct ServerSectionContent: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var server: ServerManager
+    @AppStorage(AppBridgeToolApproval.defaultsKey) private var autoApproveWebTools = false
 
     private var meta: [String: ServerOptionField] { ServerOptions.serverFlagFields }
     private var dirty: ServerLaunchDirty {
@@ -2299,6 +2303,14 @@ private struct ServerSectionContent: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180).font(.app(.body))
             }
+        }
+        SettingsRow(
+            title: "Automatically approve web tools (App Bridge)",
+            explainer: "Trusted web clients can run enabled tools, including commands and file changes, without confirmation. Agents set to ask every time still ask. Applies to subsequent tool calls immediately."
+        ) {
+            Toggle("", isOn: $autoApproveWebTools)
+                .labelsHidden()
+                .toggleStyle(.switch).font(.app(.body))
         }
         if let m = meta["toolAutocorrect"] {
             SettingsRow(
