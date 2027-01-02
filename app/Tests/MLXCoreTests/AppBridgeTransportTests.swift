@@ -167,4 +167,48 @@ final class AppBridgeTransportTests: XCTestCase {
         XCTAssertTrue(AppBridgeLibrary.projectCatalog(roots: []).entries.isEmpty)
     }
 
+    func testLibraryTrashUsesCatalogVersionAndNeverAcceptsUnsharedFiles() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let shared = root.appendingPathComponent("Shared")
+        let trash = root.appendingPathComponent("Trash")
+        try fm.createDirectory(at: shared, withIntermediateDirectories: true)
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let file = shared.appendingPathComponent("result.zip")
+        let outside = root.appendingPathComponent("private.txt")
+        try Data([1]).write(to: file)
+        try Data([2]).write(to: outside)
+        let entries = AppBridgeLibrary.projectCatalog(roots: [shared.path]).entries
+        let item = try XCTUnwrap(entries.first)
+        let version = try XCTUnwrap(item.trashVersion)
+        XCTAssertEqual(AppBridgeLibrary.trash(id: outside.path, version: version, in: entries, destination: trash).status, 404)
+        XCTAssertEqual(AppBridgeLibrary.trash(id: item.id, version: "stale", in: entries, destination: trash).status, 409)
+        XCTAssertTrue(fm.fileExists(atPath: file.path))
+        XCTAssertEqual(AppBridgeLibrary.trash(id: item.id, version: version, in: entries, destination: trash).status, 200)
+        XCTAssertFalse(fm.fileExists(atPath: file.path))
+        XCTAssertEqual(try Data(contentsOf: trash.appendingPathComponent("result.zip")), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: outside), Data([2]))
+    }
+
+    func testLibraryTrashRejectsReplacedFilesAndChatOnlyLinks() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let shared = root.appendingPathComponent("Shared")
+        let trash = root.appendingPathComponent("Trash")
+        try fm.createDirectory(at: shared, withIntermediateDirectories: true)
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let file = shared.appendingPathComponent("result.txt")
+        try Data([1]).write(to: file)
+        let linked = AppBridgeLibrary.linked(in: "[file](sandbox:\(file.path))", projectRoots: [shared.path], mediaRoots: [:])
+        XCTAssertNil(linked.first?.file.trashVersion)
+        let entries = AppBridgeLibrary.projectCatalog(roots: [shared.path]).entries
+        let item = try XCTUnwrap(entries.first)
+        try Data([1,2,3]).write(to: file)
+        XCTAssertEqual(AppBridgeLibrary.trash(id: item.id, version: try XCTUnwrap(item.trashVersion), in: entries, destination: trash).status, 409)
+        XCTAssertTrue(fm.fileExists(atPath: file.path))
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath: trash.path).isEmpty)
+    }
+
 }

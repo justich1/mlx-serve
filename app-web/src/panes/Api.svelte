@@ -16,6 +16,7 @@
     { method: "GET", path: "/app/v1/processes", description: t("List running processes of native conversations") },
     { method: "GET", path: "/app/v1/library", description: t("List Mac files") },
     { method: "GET", path: "/app/v1/library/{id}", description: t("Download a Mac file") },
+    { method: "POST", path: "/app/v1/library/{id}/trash", description: t("Move a shared Mac file to Trash after confirmation") },
     { method: "POST", path: "/app/v1/chats", description: t("Create a native conversation") },
     { method: "POST", path: "/app/v1/chats/{id}/turns", description: t("Send a native chat turn") },
     { method: "POST", path: "/app/v1/chats/{id}/stop", description: t("Stop a native chat turn") },

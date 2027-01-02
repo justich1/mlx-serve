@@ -16,7 +16,7 @@ export type MacModels = { models: MacModel[]; selected?: string; loading: boolea
 export type MacApproval = { id: string; sessionId: string; tool: string; arguments: string; canApprove: boolean };
 export type MacTurnState = { active: boolean; approvalPending: boolean; approvals: MacApproval[] };
 export type MacProcess = { handle: string; pid: number; command: string; sessionId: string; sessionTitle: string; startedAt: string; sandboxed: boolean };
-export type MacFile = { id: string; name: string; kind: string; size: number; modifiedAt: string; downloadable: boolean; folderPath?: string[] };
+export type MacFile = { id: string; name: string; kind: string; size: number; modifiedAt: string; downloadable: boolean; folderPath?: string[]; trashVersion?: string };
 
 /** No credentials travel through plain HTTP outside the local machine. */
 export function bridgeURL(value: string) {
@@ -56,6 +56,8 @@ export class BridgeClient {
       if (failure?.error === "attachment_limit" || (response.status === 413 && body !== undefined)) throw Error(t("Attachment exceeds the upload or text size limit."));
       if (failure?.error === "attachment_storage_failed") throw Error(t("Could not save attachment on the Mac."));
       if (path.startsWith("/library/") && response.status === 404) throw Error(t("File is no longer available on the Mac."));
+      if (path.endsWith("/trash") && response.status === 409) throw Error(t("File changed. Refresh and try again."));
+      if (path.endsWith("/trash") && response.status === 500) throw Error(t("Could not move file to Trash. The file was not permanently deleted."));
       if (path.startsWith("/library/") && response.status === 413) throw Error(t("File exceeds bridge download limit"));
       if (failure?.error === "model_busy") throw Error(t("A model is loading or a chat is running. Please wait."));
       if (failure?.error === "model_locked") throw Error(t("The agent has a fixed model."));
@@ -99,5 +101,6 @@ export class BridgeClient {
   approve(id: string, allow: boolean) { return this.json<{ ok: boolean }>("/approvals/" + encodeURIComponent(id), { allow }); }
   processes() { return this.json<{ processes: MacProcess[] }>("/processes"); }
   files() { return this.json<{ files: MacFile[]; limited?: boolean; projectFoldersEnabled?: boolean }>("/library"); }
+  trashFile(id: string, version: string) { return this.json<{ok: boolean}>("/library/" + encodeURIComponent(id) + "/trash", {confirm:true, version}); }
   async file(id: string) { return (await this.request("/library/" + encodeURIComponent(id))).blob(); }
 }

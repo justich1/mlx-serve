@@ -13,16 +13,17 @@ enum AppBridgeLibrary {
         let modifiedAt: Date
         let downloadable: Bool
         let folderPath: [String]
+        let trashVersion: String?
         fileprivate let url: URL
 
-        enum CodingKeys: String, CodingKey { case id, name, kind, size, modifiedAt, downloadable, folderPath }
+        enum CodingKeys: String, CodingKey { case id, name, kind, size, modifiedAt, downloadable, folderPath, trashVersion }
     }
 
     static func catalog(mediaRoots: [String: String], attachmentPaths: [String], attachmentRoot: String) -> [Entry] {
         let fm = FileManager.default
         var entries: [String: Entry] = [:]
         func add(_ url: URL, root: URL, kind: String) {
-            if let item = entry(url, root: root, kind: kind) { entries[item.id] = item }
+            if let item = entry(url, root: root, kind: kind, canTrash: kind != "attachment") { entries[item.id] = item }
         }
         for (kind, path) in mediaRoots {
             let root = URL(fileURLWithPath: path, isDirectory: true)
@@ -38,7 +39,7 @@ enum AppBridgeLibrary {
         return entries.values.sorted { $0.modifiedAt > $1.modifiedAt }
     }
 
-    private static func entry(_ url: URL, root: URL, kind: String) -> Entry? {
+    private static func entry(_ url: URL, root: URL, kind: String, canTrash: Bool = false) -> Entry? {
         let lexicalRoot = root.standardizedFileURL
         let lexicalFile = url.standardizedFileURL
         let resolvedRoot = lexicalRoot.resolvingSymlinksInPath()
@@ -56,9 +57,13 @@ enum AppBridgeLibrary {
                   (attrs[.referenceCount] as? NSNumber)?.intValue == 1 else { return nil }
         }
         let id = SHA256.hash(data: Data(canonical.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        var info = stat()
+        let trashVersion = canTrash && lstat(canonical.path, &info) == 0 &&
+            (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG) && info.st_nlink == 1
+            ? version(info) : nil
         return Entry(id: id, name: canonical.lastPathComponent, kind: kind, size: size,
                      modifiedAt: attrs[.modificationDate] as? Date ?? .distantPast,
-                     downloadable: size <= maxDownload, folderPath: folders(canonical), url: canonical)
+                     downloadable: size <= maxDownload, folderPath: folders(canonical), trashVersion: trashVersion, url: canonical)
     }
 
     /// Home-relative labels preserve the directory hierarchy without publishing the account name.
@@ -92,7 +97,7 @@ enum AppBridgeLibrary {
                     if file.resolvingSymlinksInPath().path != file.path { enumerator.skipDescendants() }
                     continue
                 }
-                if let item = entry(file, root: root, kind: "output") { entries[item.id] = item }
+                if let item = entry(file, root: root, kind: "output", canTrash: true) { entries[item.id] = item }
             }
         }
         return (Array(entries.values), false)
@@ -157,23 +162,60 @@ enum AppBridgeLibrary {
         return links
     }
 
-    // Traverse the canonical path using directory descriptors; a replaced parent
-    // symlink must not widen the grant between cataloging and opening the file.
-    private static func openRegular(_ url: URL) -> Int32 {
-        let parts = url.pathComponents.dropFirst()
+    // Bind destructive requests to the file identity and version shown to the user.
+    private static func version(_ info: stat) -> String {
+        let identity = "\(info.st_dev):\(info.st_ino):\(info.st_size):\(info.st_mtimespec.tv_sec):\(info.st_mtimespec.tv_nsec):\(info.st_ctimespec.tv_sec):\(info.st_ctimespec.tv_nsec)"
+        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // Traverse directories with descriptors, never following a replaced symlink.
+    private static func openDirectory(_ url: URL) -> Int32 {
         var parent = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard parent >= 0 else { return -1 }
-        defer { Darwin.close(parent) }
-        for (index, component) in parts.enumerated() {
-            if index == parts.count - 1 {
-                return Darwin.openat(parent, component, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-            }
+        for component in url.pathComponents.dropFirst() {
             let next = Darwin.openat(parent, component, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
-            guard next >= 0 else { return -1 }
             Darwin.close(parent)
+            guard next >= 0 else { return -1 }
             parent = next
         }
-        return -1
+        return parent
+    }
+
+    private static func openRegular(_ url: URL) -> Int32 {
+        let parent = openDirectory(url.deletingLastPathComponent())
+        guard parent >= 0 else { return -1 }
+        defer { Darwin.close(parent) }
+        return Darwin.openat(parent, url.lastPathComponent, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    }
+
+    /// Move only explicitly shared or generated files to the Mac's Trash. The web
+    /// provides an opaque catalog ID/version, never a path or a destination.
+    static func trash(id: String, version expected: String, in entries: [Entry],
+                      destination: URL? = nil) -> AppBridgeResponse {
+        guard let entry = entries.first(where: { $0.id == id }) else { return .init(status: 404, body: Data()) }
+        guard let listed = entry.trashVersion else { return .init(status: 403, body: Data()) }
+        guard listed == expected else { return .init(status: 409, body: Data()) }
+        let parent = openDirectory(entry.url.deletingLastPathComponent())
+        guard parent >= 0 else { return .init(status: 409, body: Data()) }
+        defer { Darwin.close(parent) }
+        let target = destination?.resolvingSymlinksInPath() ??
+            FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().appendingPathComponent(".Trash")
+        let trash = openDirectory(target)
+        guard trash >= 0 else { return .init(status: 500, body: Data()) }
+        defer { Darwin.close(trash) }
+        var info = stat()
+        guard fstatat(parent, entry.name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG), info.st_nlink == 1,
+              version(info) == expected else { return .init(status: 409, body: Data()) }
+        // Descriptor-relative exclusive rename never overwrites an existing Trash item.
+        // On another volume the operation fails safely; no permanent unlink fallback.
+        var result = Darwin.renameatx_np(parent, entry.name, trash, entry.name, UInt32(RENAME_EXCL))
+        if result != 0 && errno == EEXIST {
+            let unique = UUID().uuidString + "-" + entry.name
+            result = Darwin.renameatx_np(parent, entry.name, trash, unique, UInt32(RENAME_EXCL))
+        }
+        guard result == 0 else { return .init(status: 500, body: Data()) }
+        return .init(status: 200, body: Data("{\"ok\":true}".utf8))
     }
 
     static func file(id: String, in entries: [Entry]) -> AppBridgeResponse? {

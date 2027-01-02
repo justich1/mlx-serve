@@ -15,6 +15,7 @@ describe("Mac workspace", () => {
     let selectedModel = "model1";
     const key = "a".repeat(64);
     let active = false;
+    let trashed = false;
     const messages = [
       {id:"m1",role:"assistant",content:"Saved on the Mac [ShoppingListWeb.zip](sandbox:/Users/test/project/ShoppingListWeb.zip) [missing](sandbox:/missing.zip)",streaming:false,downloads:[{reference:"[ShoppingListWeb.zip](sandbox:/Users/test/project/ShoppingListWeb.zip)",file:{id:"a".repeat(64),name:"ShoppingListWeb.zip",kind:"output",size:5,downloadable:true}}]},
       {id:"empty",role:"assistant",content:"",streaming:false},
@@ -31,7 +32,7 @@ describe("Mac workspace", () => {
       if (!url.pathname.startsWith("/app/v1/")) return baseFetch(input, init);
       native.push({path:url.pathname, method:init.method ?? "GET", body:init.body, auth:new Headers(init.headers).get("X-App-Bridge-Key")});
       const json = (body:unknown) => new Response(JSON.stringify(body));
-      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.downloads","chats.attachments","chats.create","chats.rename","chats.delete","models.list","models.select","chats.stop","tools.approve","agents.list","library.list","processes.list"]});
+      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.downloads","chats.attachments","chats.create","chats.rename","chats.delete","models.list","models.select","chats.stop","tools.approve","agents.list","library.list","library.trash","processes.list"]});
       if (url.pathname.endsWith("/processes")) return json({processes:[{handle:"bg1",pid:1234,command:"python3 app.py",sessionId:"native",sessionTitle:"Renamed native",startedAt:"2027-01-02T13:00:00Z",sandboxed:false}]});
       if (url.pathname.endsWith("/agents")) return json({agents:[{id:"agent",name:"Native agent",modelLocked:true,pinnedModelId:"model1"}]});
       if (url.pathname.endsWith("/models")) return json({models:[{id:"model1",name:"Gemma",detail:"4bit",loaded:true},{id:"model2",name:"Qwen",detail:"4bit",loaded:false}],selected:selectedModel,loading:false,active});
@@ -47,8 +48,15 @@ describe("Mac workspace", () => {
       }
       if (url.pathname.endsWith("/state")) return json({active, approvalPending:false, approvals:[]});
       if (url.pathname.endsWith("/turns")) return json({ok:true});
+      if (url.pathname.endsWith("/library/" + "a".repeat(64) + "/trash")) { trashed = true; return json({ok:true}); }
+      if (url.pathname.endsWith("/library/" + "file") || url.pathname.endsWith("/library/audio") || url.pathname.endsWith("/library/video")) return new Response(new Uint8Array([1,2,3,4,5]));
       if (url.pathname.endsWith("/library/" + "a".repeat(64))) return new Response(new Uint8Array([1,2,3,4,5]));
-      if (url.pathname.endsWith("/library")) return json({files:[{id:"file",name:"native.png",kind:"images",size:5,downloadable:true,folderPath:["~/.mlx-serve","generations","images","2027-01-02"]},{id:"a".repeat(64),name:"ServisniDenik_Project.zip",kind:"output",size:5,downloadable:true,folderPath:["~/AI","Projekty"]}]});
+      if (url.pathname.endsWith("/library")) return json({files:[
+        {id:"file",name:"native.png",kind:"images",size:5,downloadable:true,folderPath:["~/.mlx-serve","generations","images","2027-01-02"]},
+        {id:"audio",name:"song.wav",kind:"music",size:5,downloadable:true,folderPath:["~/.mlx-serve","generations","images","2027-01-02"]},
+        {id:"video",name:"clip.mp4",kind:"videos",size:5,downloadable:true,folderPath:["~/.mlx-serve","generations","images","2027-01-02"]},
+        ...(!trashed ? [{id:"a".repeat(64),name:"ServisniDenik_Project.zip",kind:"output",size:5,downloadable:true,trashVersion:"v1",folderPath:["~/AI","Projekty"]}] : [])
+      ]});
       return json({chat:{id:"native",title:"Mac conversation"},messages});
     };
     ui = await mountApp({hash:"#mac",api});
@@ -168,14 +176,30 @@ describe("Mac workspace", () => {
     await ui.click(ui.qa(".mac-folder").find(b => b.textContent?.includes("Projekty"))!);
     expect(ui.root.textContent).toContain("ServisniDenik_Project.zip");
     expect(ui.root.textContent).not.toContain("native.png");
-    await ui.click(".mac-file button");
+    await ui.click(".mac-file .mac-download");
     await vi.waitFor(() => expect(native.filter(r => r.path === "/app/v1/library/" + "a".repeat(64)).length).toBe(2));
+    await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
+    await ui.click(".mac-trash");
+    expect(trashed).toBe(false);
+    await ui.click("dialog #mac-confirm-trash");
+    await vi.waitFor(() => expect(trashed).toBe(true));
+    await vi.waitFor(() => expect(ui!.root.textContent).not.toContain("ServisniDenik_Project.zip"));
+    expect(JSON.parse(String(native.find(r => r.path.endsWith("/trash"))?.body))).toEqual({confirm:true, version:"v1"});
+    await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
     await ui.click("#mac-folder-root");
     await ui.click(ui.qa(".mac-folder").find(b => b.textContent?.includes("~/.mlx-serve"))!);
     for (const name of ["generations","images","2027-01-02"]) {
       await ui.click(ui.qa(".mac-folder").find(b => b.textContent?.includes(name))!);
     }
     expect(ui.root.textContent).toContain("native.png");
+    for (const [name, tag] of [["native.png","img"],["song.wav","audio"],["clip.mp4","video"]]) {
+      const row = ui.qa(".mac-file").find(el => el.textContent?.includes(name))!;
+      await ui.click(row.querySelector(".mac-preview")!);
+      await vi.waitFor(() => expect(ui!.q("dialog " + tag)).not.toBeNull());
+      await ui.click("dialog button[aria-label='Close']");
+      await vi.waitFor(() => expect(ui!.q("dialog")).toBeNull());
+      await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
+    }
     await ui.click(ui.qa("#sidebar button").find(b => b.textContent?.trim() === "Agent processes")!);
     await vi.waitFor(() => expect(ui!.root.textContent).toContain("python3 app.py"));
     expect(ui.root.textContent).toContain("1234");

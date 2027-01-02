@@ -71,6 +71,7 @@ final class AppBridgeLiveAPI {
     private struct ModelPick: Decodable { let id: String; let sessionId: UUID?; let agentId: UUID? }
     private struct Rename: Decodable { let title: String }
     private struct Delete: Decodable { let confirm: Bool }
+    private struct Trash: Decodable { let confirm: Bool; let version: String }
     private struct Capabilities: Encodable { let version = 1; let capabilities: [String] }
     private struct TurnState: Encodable {
         let active: Bool
@@ -159,13 +160,21 @@ final class AppBridgeLiveAPI {
         let method = request.method
         if method == "GET" && path == "/app/v1/capabilities" {
             var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download", "chats.downloads", "models.list"]
-            if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.rename", "chats.delete", "models.select", "processes.list", "chats.stop", "tools.approve"] }
+            if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.rename", "chats.delete", "models.select", "processes.list", "library.trash", "chats.stop", "tools.approve"] }
             return json(200, Capabilities(capabilities: caps))
         }
         if method == "GET" && path == "/app/v1/agents" {
             return json(200, Agents(agents: agentRows(app)))
         }
-        if method == "GET" && (path == "/app/v1/library" || path.hasPrefix("/app/v1/library/")) {
+        let trashRequest = method == "POST" && path.hasPrefix("/app/v1/library/") && path.hasSuffix("/trash")
+        if (method == "GET" && (path == "/app/v1/library" || path.hasPrefix("/app/v1/library/"))) || trashRequest {
+            let trashVersion: String?
+            if trashRequest {
+                guard allowTurns else { return fail(403, "read_only") }
+                guard let body = try? JSONDecoder().decode(Trash.self, from: request.body), body.confirm,
+                      body.version.count == 64 else { return fail(400, "confirmation_required") }
+                trashVersion = body.version
+            } else { trashVersion = nil }
             // Snapshot only paths referenced by ordinary chats before leaving the main actor.
             let attachmentPaths = visible(app).flatMap(\.messages).flatMap { message in
                 (message.images ?? []).compactMap(\.path) + (message.audio ?? []).compactMap(\.path)
@@ -176,7 +185,7 @@ final class AppBridgeLiveAPI {
             }
             let attachmentRoot = AttachmentStore.root
             let shared = libraryRoots
-            let downloadId = path == "/app/v1/library" ? nil : String(path.dropFirst("/app/v1/library/".count))
+            let downloadId = path == "/app/v1/library" ? nil : String(path.dropFirst("/app/v1/library/".count).dropLast(trashRequest ? "/trash".count : 0))
             return await Task.detached(priority: .utility) { () -> AppBridgeResponse in
                 var files = AppBridgeLibrary.catalog(mediaRoots: roots, attachmentPaths: attachmentPaths, attachmentRoot: attachmentRoot)
                 var known = Set(files.map(\.id))
@@ -191,6 +200,7 @@ final class AppBridgeLiveAPI {
                 }
                 files.sort { $0.modifiedAt > $1.modifiedAt }
                 if let id = downloadId {
+                    if let version = trashVersion { return AppBridgeLibrary.trash(id: id, version: version, in: files) }
                     return AppBridgeLibrary.file(id: id, in: files) ?? .init(status: 404, body: Data())
                 }
                 let encoder = JSONEncoder()

@@ -57,7 +57,7 @@ fn allowed(method: []const u8, path: []const u8) bool {
     const id = parts.next() orelse return false;
     const action = parts.next();
     if (parts.next() != null) return false;
-    if (eq(kind, "library")) return get and action == null and id.len == 64 and hex(id);
+    if (eq(kind, "library")) return id.len == 64 and hex(id) and (if (action) |a| post and eq(a, "trash") else get);
     if (!uuid(id)) return false;
     if (eq(kind, "approvals")) return post and action == null;
     if (!eq(kind, "chats")) return false;
@@ -223,6 +223,9 @@ test "App Bridge only relays native routes and never sends proxy or inference cr
     try t.expect(!allowed("POST", "/app/v1/models/other"));
     try t.expect(allowed("GET", "/app/v1/library/" ++ key));
     try t.expect(!allowed("POST", "/app/v1/library/" ++ key));
+    try t.expect(allowed("POST", "/app/v1/library/" ++ key ++ "/trash"));
+    try t.expect(!allowed("GET", "/app/v1/library/" ++ key ++ "/trash"));
+    try t.expect(!allowed("POST", "/app/v1/library/not-a-file/trash"));
 }
 
 test "App Bridge relay preserves POST length and refuses malformed framing" {
