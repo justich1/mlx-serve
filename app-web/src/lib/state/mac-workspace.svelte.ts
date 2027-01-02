@@ -1,4 +1,4 @@
-import { BridgeClient, defaultBridgeURL, MAX_NATIVE_ATTACHMENTS, MAX_NATIVE_ATTACHMENT_BYTES, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile } from "../core/app-bridge";
+import { BridgeClient, defaultBridgeURL, MAX_NATIVE_ATTACHMENTS, MAX_NATIVE_ATTACHMENT_BYTES, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile, type MacModels } from "../core/app-bridge";
 import { t } from "../i18n/i18n";
 
 const idle = (): MacTurnState => ({ active: false, approvalPending: false, approvals: [] });
@@ -11,6 +11,7 @@ export class MacWorkspace {
   chats = $state<MacChat[]>([]);
   agents = $state<MacAgent[]>([]);
   files = $state<MacFile[]>([]);
+  models = $state<MacModels>({models:[], loading:false, active:false});
   selected = $state("");
   agent = $state("");
   messages = $state<MacMessage[]>([]);
@@ -24,6 +25,8 @@ export class MacWorkspace {
   writable = $derived(this.caps.includes("chats.send"));
   canCreate = $derived(this.caps.includes("chats.create"));
   canAttach = $derived(this.writable && this.caps.includes("chats.attachments") && (this.selected || this.canCreate) && !this.busy && !this.loading && !this.turn.active);
+  currentAgent = $derived(this.agents.find(agent => agent.id === (this.selected ? this.chats.find(row => row.id === this.selected)?.agentId : this.agent)));
+  chosenModel = $derived(this.currentAgent?.modelLocked ? this.currentAgent.pinnedModelId ?? "" : this.models.selected ?? "");
   title = $derived(this.chats.find(row => row.id === this.selected)?.title);
   private polling = false;
   private generation = 0;
@@ -52,11 +55,13 @@ export class MacWorkspace {
     if (c.version !== 1 || !c.capabilities.includes("chats.list")) throw Error(t("Unsupported App Bridge"));
     const all = await next.chats();
     const agents = c.capabilities.includes("agents.list") ? await next.agents() : { agents: [] };
+    const models = c.capabilities.includes("models.list") ? await next.models() : {models:[], loading:false, active:false};
     if (generation !== this.generation) return false;
     this.client = next;
     this.caps = c.capabilities;
     this.chats = all.chats;
     this.agents = agents.agents;
+    this.models = models;
     return true;
   }
 
@@ -65,7 +70,7 @@ export class MacWorkspace {
     this.selection++;
     this.revision++;
     this.client = undefined;
-    this.caps = []; this.chats = []; this.agents = []; this.files = [];
+    this.caps = []; this.chats = []; this.agents = []; this.files = []; this.models = {models:[],loading:false,active:false};
     this.selected = ""; this.agent = ""; this.messages = []; this.draft = ""; this.attachments = []; this.error = "";
     this.turn = idle(); this.tools = false; this.busy = false; this.loading = false;
   }
@@ -97,7 +102,13 @@ export class MacWorkspace {
     const c = this.client, revision = this.revision;
     if (!c) return;
     const found = await c.chats();
+    const [agents, models] = await Promise.all([
+      this.caps.includes("agents.list") ? c.agents() : Promise.resolve({agents:this.agents}),
+      this.caps.includes("models.list") ? c.models() : Promise.resolve(this.models),
+    ]);
     if (c !== this.client || revision !== this.revision) return;
+    this.agents = agents.agents;
+    this.models = models;
     this.chats = found.chats;
     if (this.selected && !this.chats.some(row => row.id === this.selected)) await this.select("");
     else if (includeChat) await this.refreshChat();
@@ -110,6 +121,25 @@ export class MacWorkspace {
     try { await this.refresh(includeChat); }
     catch (e) { if (c === this.client) this.report(e); }
     finally { this.polling = false; }
+  }
+
+  async chooseModel(id: string) {
+    const c = this.client;
+    if (!c || this.currentAgent?.modelLocked || this.models.loading || this.models.active || !this.caps.includes("models.select")) return;
+    await c.selectModel(id, this.selected || undefined, this.selected ? undefined : this.agent || undefined);
+    await this.refresh(false);
+  }
+
+  async renameChat(id: string, title: string) {
+    if (!this.client || !this.caps.includes("chats.rename")) return;
+    await this.client.renameChat(id, title.trim());
+    await this.refresh(false);
+  }
+
+  async deleteChat(id: string) {
+    if (!this.client || !this.caps.includes("chats.delete")) return;
+    await this.client.deleteChat(id);
+    await this.refresh(false);
   }
 
   async refreshFiles() {
@@ -137,7 +167,7 @@ export class MacWorkspace {
 
   async send() {
     const c = this.client, text = this.draft.trim(), tools = this.tools, attachments = this.attachments;
-    if (!c || (!text && !attachments.length) || !this.writable || this.turn.active || this.loading) return;
+    if (!c || (!text && !attachments.length) || !this.writable || this.turn.active || this.loading || this.models.loading) return;
     let id = this.selected;
     let selection = this.selection;
     if (!id) {

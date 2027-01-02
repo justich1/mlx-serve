@@ -10,7 +10,9 @@ export type MacToolCall = { id: string; name: string; arguments: string; argumen
 export type MacTruncationNotice = { cause: "repetitionLoop" | "maxTokens"; maxTokens: number };
 export type MacErrorNotice = { kind: "contextOverflow" | "generic"; message: string; neededTokens?: number; contextLength?: number };
 export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean; imageNames?: string[]; downloads?: { reference: string; file: MacFile }[]; toolCalls?: MacToolCall[]; truncationNotice?: MacTruncationNotice; errorNotice?: MacErrorNotice };
-export type MacAgent = { id: string; name: string };
+export type MacAgent = { id: string; name: string; modelLocked?: boolean; pinnedModelId?: string };
+export type MacModel = { id: string; name: string; detail: string; loaded: boolean };
+export type MacModels = { models: MacModel[]; selected?: string; loading: boolean; active: boolean; loadedName?: string };
 export type MacApproval = { id: string; sessionId: string; tool: string; arguments: string; canApprove: boolean };
 export type MacTurnState = { active: boolean; approvalPending: boolean; approvals: MacApproval[] };
 export type MacFile = { id: string; name: string; kind: string; size: number; modifiedAt: string; downloadable: boolean };
@@ -54,6 +56,11 @@ export class BridgeClient {
       if (failure?.error === "attachment_storage_failed") throw Error(t("Could not save attachment on the Mac."));
       if (path.startsWith("/library/") && response.status === 404) throw Error(t("File is no longer available on the Mac."));
       if (path.startsWith("/library/") && response.status === 413) throw Error(t("File exceeds bridge download limit"));
+      if (failure?.error === "model_busy") throw Error(t("A model is loading or a chat is running. Please wait."));
+      if (failure?.error === "model_locked") throw Error(t("The agent has a fixed model."));
+      if (failure?.error === "model_unavailable") throw Error(t("The agent's model is not available on the Mac."));
+      if (failure?.error === "invalid_model") throw Error(t("The selected model is no longer available."));
+      if (failure?.error === "invalid_title") throw Error(t("Enter a valid chat title."));
       throw Error("App Bridge HTTP " + response.status);
     }
     return response;
@@ -63,6 +70,12 @@ export class BridgeClient {
     return await (await this.request(path, body)).json() as T;
   }
   capabilities() { return this.json<BridgeCapabilities>("/capabilities"); }
+  models() { return this.json<MacModels>("/models"); }
+  selectModel(id: string, sessionId?: string, agentId?: string) {
+    return this.json<{ok: boolean}>("/models/select", { id, sessionId: sessionId || null, agentId: agentId || null });
+  }
+  renameChat(id: string, title: string) { return this.json<{ok: boolean}>("/chats/" + encodeURIComponent(id) + "/rename", {title}); }
+  deleteChat(id: string) { return this.json<{ok: boolean}>("/chats/" + encodeURIComponent(id) + "/delete", {confirm:true}); }
   chats() { return this.json<{ chats: MacChat[] }>("/chats"); }
   agents() { return this.json<{ agents: MacAgent[] }>("/agents"); }
   chat(id: string) { return this.json<{ chat: MacChat; messages: MacMessage[] }>("/chats/" + encodeURIComponent(id)); }

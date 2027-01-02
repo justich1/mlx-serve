@@ -12,7 +12,7 @@
   const mac = $derived(app.mac);
   const visibleMessages = $derived(mac.messages.filter(m => m.content.trim() || m.imageNames?.length || m.streaming || m.toolCalls?.length || m.truncationNotice || m.errorNotice));
   const populated = $derived(!!visibleMessages.length || mac.turn.active || mac.loading);
-  const canSend = $derived(mac.writable && (mac.selected || mac.canCreate) && (!!mac.draft.trim() || !!mac.attachments.length) && !mac.loading && !mac.busy);
+  const canSend = $derived(mac.writable && (mac.selected || mac.canCreate) && (!!mac.draft.trim() || !!mac.attachments.length) && !mac.loading && !mac.busy && !mac.models.loading);
   let picker = $state<HTMLInputElement>();
   function onDragOver(event: DragEvent) {
     if (event.dataTransfer?.types.includes("Files")) {
@@ -204,6 +204,23 @@
             {:else}
               <span class="composer-model"><Icon name="cpu" />{mac.agents.find(a => a.id === mac.chats.find(row => row.id === mac.selected)?.agentId)?.name ?? t("No agent")}</span>
             {/if}
+            {#if mac.caps.includes("models.list")}
+              <label class="composer-model native-model" title={mac.currentAgent?.modelLocked ? t("The agent has a fixed model.") : t("Shared Mac model selection")}>
+                <Icon name="cpu" />
+                <select id="native-model-select" aria-label={t("Model")} value={mac.chosenModel}
+                  disabled={mac.busy || mac.loading || mac.turn.active || mac.models.active || mac.models.loading || mac.currentAgent?.modelLocked || !mac.caps.includes("models.select")}
+                  onchange={(event) => {
+                    const value = event.currentTarget.value;
+                    event.currentTarget.value = mac.chosenModel;
+                    if (value) void mac.work(() => mac.chooseModel(value));
+                  }}>
+                  {#if !mac.models.models.some(model => model.id === mac.chosenModel)}<option value={mac.chosenModel}>{mac.currentAgent?.modelLocked ? t("The agent's model is not available on the Mac.") : t("Select a model")}</option>{/if}
+                  {#each mac.models.models as model (model.id)}
+                    <option value={model.id}>{model.name}{model.detail ? " · " + model.detail : ""}</option>
+                  {/each}
+                </select>
+              </label>
+            {/if}
             <span class="composer-spacer"></span>
             <button id="chat-send" class="send-button" aria-label={mac.turn.active ? t("Stop generation") : t("Send message")} disabled={mac.turn.active ? mac.busy || !mac.caps.includes("chats.stop") : !canSend} onclick={() => mac.turn.active ? void mac.work(() => mac.stop()) : send()}>
               {#if mac.turn.active}<Icon name="stop" filled />{:else}<Icon name="arrow-up" />{/if}
@@ -211,13 +228,15 @@
           </div>
         </div>
       {:else}<p>{t("Read-only connection")}</p>{/if}
-      <p class="chat-status">{t("Mac conversations")}</p>
+      <p class="chat-status">{t("Mac conversations")}{#if mac.models.loading} · {t("Loading model…")}{:else if mac.currentAgent?.modelLocked} · {t("The agent has a fixed model.")}{:else if mac.models.loadedName} · {t("Loaded on server")}: {mac.models.loadedName}{/if}</p>
       {#if mac.error}<p class="chat-status" role="alert">{mac.error}</p>{/if}
     </div>
   {/if}
 </section>
 
 <style>
+  .native-model { max-width: min(18rem, 55%); }
+  .native-model select { max-width: 100%; min-width: 0; }
   .native-downloads { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
   .native-downloads button { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; border: .0625rem solid var(--separator); border-radius: .5rem; max-width: 100%; }
   .native-downloads span { overflow-wrap: anywhere; }

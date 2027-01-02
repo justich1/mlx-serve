@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// A Mac-only preference, checked before each tool dispatch so disabling it
 /// also protects the remainder of an already running web turn.
@@ -25,7 +26,28 @@ final class AppBridgeLiveAPI {
         let arguments: String
         let canApprove: Bool
     }
-    private struct AgentRow: Encodable { let id: UUID; let name: String }
+    private struct AgentRow: Encodable {
+        let id: UUID
+        let name: String
+        let modelLocked: Bool
+        let pinnedModelId: String?
+    }
+    private struct ModelRow: Encodable {
+        let id: String
+        let name: String
+        let detail: String
+        let loaded: Bool
+    }
+    private struct Models: Encodable {
+        let models: [ModelRow]
+        let selected: String?
+        let loading: Bool
+        let active: Bool
+        let loadedName: String?
+    }
+    private struct ModelPick: Decodable { let id: String; let sessionId: UUID?; let agentId: UUID? }
+    private struct Rename: Decodable { let title: String }
+    private struct Delete: Decodable { let confirm: Bool }
     private struct Capabilities: Encodable { let version = 1; let capabilities: [String] }
     private struct TurnState: Encodable {
         let active: Bool
@@ -77,17 +99,47 @@ final class AppBridgeLiveAPI {
          "sound": MediaStorage.soundRoot, "models3d": MediaStorage.models3dRoot]
     }
 
+    private func modelRows(_ app: AppState) -> [ModelPaletteRow] {
+        ModelPalette.rows(local: app.localModels, lan: app.server.allModels, served: app.server.allModels,
+                          selectedPath: app.selectedModelPath, serverStatus: app.server.status)
+    }
+
+    /// The client never supplies a local file path; a pick must match a
+    /// currently installed or advertised row of the native model palette.
+    static func modelID(_ tag: String) -> String {
+        SHA256.hash(data: Data(tag.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func pinnedTag(_ pin: String?, choices: [String]) -> String? {
+        guard let pin, !pin.isEmpty else { return nil }
+        if choices.contains(pin) { return pin }
+        let lan = ChatModelSelection.tag(localPath: "", lanChatModelId: pin)
+        return choices.contains(lan) ? lan : nil
+    }
+
+    private func agentRows(_ app: AppState) -> [AgentRow] {
+        let tags = modelRows(app).map(\.tag)
+        return app.agents.allAgents.map {
+            AgentRow(id: $0.id, name: $0.name, modelLocked: $0.modelPath?.isEmpty == false,
+                     pinnedModelId: Self.pinnedTag($0.modelPath, choices: tags).map(Self.modelID))
+        }
+    }
+
+    private func modelLoading(_ app: AppState) -> Bool {
+        app.loadingModelPath != nil || app.server.status == .starting
+    }
+
     func handle(_ request: AppBridgeRequest) async -> AppBridgeAPI.Response {
         guard let app = appState else { return fail(503, "app_unavailable") }
         let path = request.path
         let method = request.method
         if method == "GET" && path == "/app/v1/capabilities" {
-            var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download", "chats.downloads"]
-            if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.stop", "tools.approve"] }
+            var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download", "chats.downloads", "models.list"]
+            if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.rename", "chats.delete", "models.select", "chats.stop", "tools.approve"] }
             return json(200, Capabilities(capabilities: caps))
         }
         if method == "GET" && path == "/app/v1/agents" {
-            return json(200, Agents(agents: app.agents.allAgents.map { AgentRow(id: $0.id, name: $0.name) }))
+            return json(200, Agents(agents: agentRows(app)))
         }
         if method == "GET" && (path == "/app/v1/library" || path.hasPrefix("/app/v1/library/")) {
             // Snapshot only paths referenced by ordinary chats before leaving the main actor.
@@ -120,10 +172,42 @@ final class AppBridgeLiveAPI {
                 return .init(status: 200, body: data)
             }.value
         }
+        if method == "GET" && path == "/app/v1/models" {
+            let tag = app.chatModelTag
+            let rows = modelRows(app).map { ModelRow(id: Self.modelID($0.tag),
+                name: $0.title, detail: $0.detail, loaded: $0.isLoaded) }
+            return json(200, Models(models: rows, selected: tag.isEmpty ? nil : Self.modelID(tag),
+                loading: modelLoading(app), active: !app.chatEngine.activeTurnSessionIds.isEmpty,
+                loadedName: app.server.chatModelInfo.flatMap { $0.loaded ? $0.name : nil }))
+        }
         if method == "POST" && !allowTurns { return fail(403, "read_only") }
+        if method == "POST" && path == "/app/v1/models/select" {
+            guard let pick = try? JSONDecoder().decode(ModelPick.self, from: request.body),
+                  let row = modelRows(app).first(where: { Self.modelID($0.tag) == pick.id }) else { return fail(400, "invalid_model") }
+            let agentId: UUID?
+            if let id = pick.sessionId {
+                guard pick.agentId == nil, let session = visible(app).first(where: { $0.id == id }) else { return fail(404, "not_found") }
+                agentId = session.agentId
+            } else {
+                agentId = pick.agentId
+            }
+            if let agentId {
+                guard let agent = app.agents.agent(id: agentId) else { return fail(400, "invalid_agent") }
+                guard agent.modelPath?.isEmpty != false else { return fail(409, "model_locked") }
+            }
+            guard app.chatEngine.activeTurnSessionIds.isEmpty, !modelLoading(app) else { return fail(409, "model_busy") }
+            if row.tag != app.chatModelTag { app.applyChatModelPick(row.tag) }
+            return json(200, OK())
+        }
         if method == "POST" && path == "/app/v1/chats" {
             guard let body = try? JSONDecoder().decode(NewChat.self, from: request.body),
                   body.agentId == nil || app.agents.agent(id: body.agentId) != nil else { return fail(400, "invalid_agent") }
+            if let agentId = body.agentId, let pin = app.agents.agent(id: agentId)?.modelPath, !pin.isEmpty {
+                guard let tag = Self.pinnedTag(pin, choices: modelRows(app).map(\.tag)) else { return fail(409, "model_unavailable") }
+                if app.chatModelTag != tag {
+                    guard app.chatEngine.activeTurnSessionIds.isEmpty, !modelLoading(app) else { return fail(409, "model_busy") }
+                }
+            }
             let id = app.startChat(withAgent: body.agentId)
             return json(201, Created(id: id))
         }
@@ -141,6 +225,19 @@ final class AppBridgeLiveAPI {
         if parts.count == 5, parts[2] == "chats", let id = UUID(uuidString: String(parts[3])),
            let session = visible(app).first(where: { $0.id == id }) {
             let engine = app.chatEngine
+            if method == "POST" && parts[4] == "rename" {
+                guard let rename = try? JSONDecoder().decode(Rename.self, from: request.body),
+                      !rename.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      rename.title.count <= 100,
+                      !rename.title.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return fail(400, "invalid_title") }
+                app.renameSession(id, to: rename.title)
+                return json(200, OK())
+            }
+            if method == "POST" && parts[4] == "delete" {
+                guard let body = try? JSONDecoder().decode(Delete.self, from: request.body), body.confirm else { return fail(400, "confirmation_required") }
+                app.deleteSession(id)
+                return json(200, OK())
+            }
             if method == "GET" && parts[4] == "state" {
                 let pending = engine.approvals.pending
                 let current = approvals.values.filter { item in item.sessionId == id && pending.contains(where: { $0.id == item.id }) }
@@ -154,6 +251,18 @@ final class AppBridgeLiveAPI {
             }
             if method == "POST" && parts[4] == "turns" {
                 guard !engine.activeTurnSessionIds.contains(id) else { return fail(409, "turn_active") }
+                guard !modelLoading(app) else { return fail(409, "model_busy") }
+                // A pinned agent must never silently answer with another chat's
+                // global model pick. Use the same native picker before starting.
+                if let pin = app.agent(forSession: id)?.modelPath, !pin.isEmpty {
+                    guard let tag = Self.pinnedTag(pin, choices: modelRows(app).map(\.tag)) else { return fail(409, "model_unavailable") }
+                    if app.chatModelTag != tag {
+                        guard engine.activeTurnSessionIds.isEmpty else { return fail(409, "model_busy") }
+                        app.applyChatModelPick(tag)
+                        if modelLoading(app) { return fail(409, "model_busy") }
+                    }
+                    guard app.chatModelTag == tag else { return fail(409, "model_unavailable") }
+                }
                 guard app.server.status == .running else { return fail(503, "server_not_running") }
                 guard let turn = try? JSONDecoder().decode(Turn.self, from: request.body),
                       !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !(turn.attachments ?? []).isEmpty else { return fail(400, "empty_message") }

@@ -11,7 +11,8 @@ describe("Mac workspace", () => {
     const api = mockApi();
     const baseFetch = api.fetch;
     const native: {path:string; method:string; body:unknown; auth:string|null}[] = [];
-    const chats = [{id:"native",title:"Mac conversation",updatedAt:"2027-01-02"}];
+    const chats: {id:string;title:string;updatedAt:string;agentId?:string}[] = [{id:"native",title:"Mac conversation",updatedAt:"2027-01-02"},{id:"pinned",title:"Pinned conversation",updatedAt:"2027-01-02",agentId:"agent"}];
+    let selectedModel = "model1";
     const key = "a".repeat(64);
     let active = false;
     const messages = [
@@ -30,8 +31,12 @@ describe("Mac workspace", () => {
       if (!url.pathname.startsWith("/app/v1/")) return baseFetch(input, init);
       native.push({path:url.pathname, method:init.method ?? "GET", body:init.body, auth:new Headers(init.headers).get("X-App-Bridge-Key")});
       const json = (body:unknown) => new Response(JSON.stringify(body));
-      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.downloads","chats.attachments","chats.create","chats.stop","tools.approve","agents.list","library.list"]});
-      if (url.pathname.endsWith("/agents")) return json({agents:[{id:"agent",name:"Native agent"}]});
+      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.downloads","chats.attachments","chats.create","chats.rename","chats.delete","models.list","models.select","chats.stop","tools.approve","agents.list","library.list"]});
+      if (url.pathname.endsWith("/agents")) return json({agents:[{id:"agent",name:"Native agent",modelLocked:true,pinnedModelId:"model1"}]});
+      if (url.pathname.endsWith("/models")) return json({models:[{id:"model1",name:"Gemma",detail:"4bit",loaded:true},{id:"model2",name:"Qwen",detail:"4bit",loaded:false}],selected:selectedModel,loading:false,active});
+      if (url.pathname.endsWith("/models/select")) { selectedModel = JSON.parse(String(init.body)).id; return json({ok:true}); }
+      if (url.pathname.endsWith("/rename")) { const id = url.pathname.split("/")[4]; const chat = chats.find(row => row.id === id); if (chat) chat.title = JSON.parse(String(init.body)).title; return json({ok:true}); }
+      if (url.pathname.endsWith("/delete")) { const id = url.pathname.split("/")[4]; const index = chats.findIndex(row => row.id === id); if (index >= 0) chats.splice(index,1); return json({ok:true}); }
       if (url.pathname.endsWith("/chats")) {
         if (init.method === "POST") {
           chats.push({id:"created",title:"New native conversation",updatedAt:"2027-01-02"});
@@ -53,6 +58,29 @@ describe("Mac workspace", () => {
     expect(ui!.q("#session-list .native-session")?.textContent).toContain("Mac conversation");
     expect(ui!.q(".live-chat #transcript .message.assistant")?.textContent).toContain("Saved on the Mac");
     expect(ui!.app.router.view).toBe("native-chat");
+    expect(ui!.q("#native-model-select")).not.toBeNull();
+    const model = ui!.q<HTMLSelectElement>("#native-model-select")!;
+    model.value = "model2";
+    model.dispatchEvent(new Event("change",{bubbles:true}));
+    await vi.waitFor(() => expect(selectedModel).toBe("model2"));
+    await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
+    await ui!.click(ui!.qa(".native-session .nav-row").find(b => b.textContent?.includes("Pinned conversation"))!);
+    await vi.waitFor(() => expect(ui!.q<HTMLSelectElement>("#native-model-select")?.disabled).toBe(true));
+    expect(ui!.q<HTMLSelectElement>("#native-model-select")?.value).toBe("model1");
+    await ui!.click(ui!.qa(".native-session .nav-row").find(b => b.textContent?.includes("Mac conversation"))!);
+    await vi.waitFor(() => expect(ui!.app.mac.loading).toBe(false));
+    await ui!.click(ui!.qa(".native-session .session-actions").find(b => b.getAttribute("aria-label")?.includes("Mac conversation"))!);
+    await ui!.type("dialog input[name=title]", "Renamed native");
+    ui!.q("dialog form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
+    await vi.waitFor(() => expect(ui!.q("#session-list")?.textContent).toContain("Renamed native"));
+    await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
+    await ui!.click(ui!.qa(".native-session .session-actions").find(b => b.getAttribute("aria-label")?.includes("Pinned conversation"))!);
+    await ui!.click("#native-delete-chat");
+    expect(chats.some(row=>row.id === "pinned")).toBe(true);
+    await ui!.click("#native-confirm-delete");
+    await vi.waitFor(() => expect(chats.some(row=>row.id === "pinned")).toBe(false));
+    await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
+
     const artifact = ui!.q<HTMLButtonElement>(".native-downloads button")!;
     expect(artifact?.textContent).toContain("ShoppingListWeb.zip");
     expect(ui!.q("#transcript")?.textContent).not.toContain("sandbox:/Users/test");

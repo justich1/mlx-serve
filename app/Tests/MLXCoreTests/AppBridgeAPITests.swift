@@ -176,6 +176,19 @@ final class AppBridgeAPITests: XCTestCase {
         XCTAssertEqual(object["capabilities"] as? [String], ["chats.list", "chats.read", "chats.toolCalls"])
     }
 
+    func testNativeModelIDsAndAgentPins() {
+        let local = "/models/a"
+        let remote = ChatModelSelection.tag(localPath: "", lanChatModelId: "remote-model")
+        XCTAssertEqual(AppBridgeLiveAPI.pinnedTag(local, choices: [local, remote]), local)
+        XCTAssertEqual(AppBridgeLiveAPI.pinnedTag("remote-model", choices: [local, remote]), remote)
+        XCTAssertNil(AppBridgeLiveAPI.pinnedTag("/other/model", choices: [local, remote]))
+        XCTAssertNil(AppBridgeLiveAPI.pinnedTag(nil, choices: [local, remote]))
+        let id = AppBridgeLiveAPI.modelID(local)
+        XCTAssertEqual(id.count, 64)
+        XCTAssertEqual(id, AppBridgeLiveAPI.modelID(local))
+        XCTAssertNotEqual(id, AppBridgeLiveAPI.modelID(remote))
+    }
+
     private func json(_ response: AppBridgeAPI.Response) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: response.body) as? [String: Any])
     }
