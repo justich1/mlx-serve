@@ -46,6 +46,29 @@ describe("App Bridge", () => {
       }));
     } finally { history.replaceState(null,"",previous); }
   });
+  it("exchanges a password once for a revocable session key, never sending it as an API key", async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({token})));
+    const bridge = await BridgeClient.login("https://studio.example.test", "memorable passphrase", fetcher);
+    expect(fetcher).toHaveBeenNthCalledWith(1, "https://studio.example.test/app/v1/auth/login", expect.objectContaining({
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({password:"memorable passphrase"}),
+      credentials: "omit", redirect: "error", cache: "no-store"
+    }));
+    await bridge.capabilities();
+    expect(fetcher).toHaveBeenNthCalledWith(2, "https://studio.example.test/app/v1/capabilities", expect.objectContaining({
+      headers: {"X-App-Bridge-Key":token}
+    }));
+    await bridge.logout();
+    expect(fetcher).toHaveBeenNthCalledWith(3, "https://studio.example.test/app/v1/auth/logout", expect.objectContaining({
+      method:"POST", headers: {"X-App-Bridge-Key":token,"Content-Type":"application/json"}
+    }));
+    await expect(BridgeClient.login("http://192.168.1.4", "password", fetcher)).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it("rejects failed password login without falling back to sending a password as a key", async () => {
+    const fetcher = vi.fn(async () => new Response("", {status:401}));
+    await expect(BridgeClient.login("https://studio.example.test", "bad password", fetcher)).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
   it("uses the native turn path, not /v1/chat/completions, and encodes identifiers", async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ok: true})));
     const bridge = new BridgeClient("http://localhost:11235", token, fetcher);

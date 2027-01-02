@@ -50,7 +50,7 @@ fn allowed(method: []const u8, path: []const u8) bool {
     const post = eq(method, "POST") or eq(method, "OPTIONS");
     if (eq(tail, "chats")) return get or post;
     if (eq(tail, "models") or eq(tail, "processes")) return get;
-    if (eq(tail, "models/select")) return post;
+    if (eq(tail, "models/select") or eq(tail, "auth/login") or eq(tail, "auth/logout")) return post;
     if (eq(tail, "capabilities") or eq(tail, "agents") or eq(tail, "library")) return get;
     var parts = std.mem.splitScalar(u8, tail, '/');
     const kind = parts.next() orelse return false;
@@ -93,7 +93,7 @@ fn buildHead(buf: []u8, method: []const u8, path: []const u8, headers: []const u
     if (eq(method, "POST") and !eq((try uniqueHeader(headers, "content-type")) orelse "", "application/json"))
         return error.InvalidRequest;
     const key = (try uniqueHeader(headers, "x-app-bridge-key")) orelse "";
-    if (!eq(method, "OPTIONS") and (key.len != 64 or !hex(key))) return error.Unauthorized;
+    if (!eq(method, "OPTIONS") and !(eq(method, "POST") and eq(path, "/app/v1/auth/login")) and (key.len != 64 or !hex(key))) return error.Unauthorized;
     const origin = (try uniqueHeader(headers, "origin")) orelse "";
     if (eq(method, "OPTIONS") and origin.len == 0) return error.InvalidRequest;
 
@@ -212,6 +212,12 @@ test "App Bridge only relays native routes and never sends proxy or inference cr
     try t.expectError(error.Unauthorized, buildHead(&buf, "GET", "/app/v1/chats", "GET /app/v1/chats HTTP/1.1\r\nAuthorization: Bearer " ++ key ++ "\r\n\r\n", 0));
     try t.expectError(error.InvalidRequest, buildHead(&buf, "GET", "/app/v1/chats", headers ++ "X-App-Bridge-Key: " ++ key ++ "\r\n", 0));
     try t.expectError(error.InvalidRequest, buildHead(&buf, "GET", "/app/v1/chats", headers ++ "Transfer-Encoding: chunked\r\n", 0));
+    try t.expect(allowed("POST", "/app/v1/auth/login"));
+    try t.expect(!allowed("GET", "/app/v1/auth/login"));
+    try t.expect(allowed("POST", "/app/v1/auth/logout"));
+    const login = "POST /app/v1/auth/login HTTP/1.1\r\nOrigin: https://studio.example\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n";
+    _ = try buildHead(&buf, "POST", "/app/v1/auth/login", login, 2);
+    try t.expectError(error.Unauthorized, buildHead(&buf, "POST", "/app/v1/auth/logout", login, 2));
     try t.expect(allowed("POST", "/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/turns"));
     try t.expect(allowed("POST", "/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/rename"));
     try t.expect(allowed("POST", "/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/delete"));

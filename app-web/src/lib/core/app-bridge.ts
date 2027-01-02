@@ -35,7 +35,29 @@ export function defaultBridgeURL(location: Pick<Location, "origin" | "pathname">
   return "";
 }
 
+export class BridgeUnauthorized extends Error {}
+
 export class BridgeClient {
+  private passwordSession = false;
+  static async login(base: string, password: string, fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init)) {
+    const url = bridgeURL(base);
+    const response = await fetcher(url + "/app/v1/auth/login", {
+      method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify({password}),
+      credentials: new URL(url).origin === location.origin ? "same-origin" : "omit",
+      redirect: "error", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(60000),
+    });
+    if (response.status === 401) throw Error(t("Incorrect password or password login is not enabled on the Mac."));
+    if (response.status === 429) throw Error(t("Too many login attempts. Wait and try again."));
+    if (!response.ok) throw Error("App Bridge HTTP " + response.status);
+    const {token} = await response.json();
+    const client = new BridgeClient(url, token, fetcher);
+    client.passwordSession = true;
+    return client;
+  }
+  async logout() {
+    if (this.passwordSession) await this.request("/auth/logout", {});
+  }
+
   readonly base: string;
   constructor(base: string, private readonly key: string, private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init)) {
     this.base = bridgeURL(base);
@@ -51,6 +73,7 @@ export class BridgeClient {
       credentials: new URL(this.base).origin === location.origin ? "same-origin" : "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) {
+      if (response.status === 401) throw new BridgeUnauthorized(t("Mac login expired or was rejected. Sign in again."));
       const failure = await response.json().catch(() => null);
       if (failure?.error === "attachment_invalid") throw Error(t("Cannot read attachment. Select an image, a text file or a PDF with extractable text."));
       if (failure?.error === "attachment_limit" || (response.status === 413 && body !== undefined)) throw Error(t("Attachment exceeds the upload or text size limit."));

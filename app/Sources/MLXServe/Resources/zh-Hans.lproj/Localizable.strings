@@ -3138,3 +3138,14 @@
 "Trusted web clients can run enabled tools, including commands and file changes, without confirmation. Agents set to ask every time still ask. Applies to subsequent tool calls immediately." = "受信任的网页客户端可直接运行已启用的工具，包括命令和文件修改，无需确认。设置为每次询问的智能体仍会询问。更改会立即应用于后续工具调用。";
 
 "Output truncated — max tokens (%@) reached. Try breaking the task into smaller steps, or raise “max tokens” in Settings." = "输出已截断 —— 达到最大 Token 数（%@）。请将任务拆分成更小的步骤，或在设置中提高最大 Token 数。";
+
+"Web login password (App Bridge)" = "网页登录密码（App Bridge）";
+"Choose a password for Mac workspace login. The existing App Bridge key remains valid. Changing or removing the password signs out password sessions." = "为 Mac 工作区选择密码。现有 App Bridge 密钥仍然有效。修改或删除密码会注销密码会话。";
+"Set web password" = "设置网页密码";
+"Change web password" = "更改网页密码";
+"Use at least 12 characters. Choose a unique passphrase." = "至少使用 12 个字符，选择独特的密码短语。";
+"New web password" = "新网页密码";
+"Confirm web password" = "确认网页密码";
+"Could not save web password." = "无法保存网页密码。";
+"Disable password login" = "禁用密码登录";
+"Save web password" = "保存网页密码";

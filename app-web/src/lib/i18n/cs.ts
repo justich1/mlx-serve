@@ -1184,9 +1184,7 @@ const CS: Record<string, string> = {
   "List saved Mac conversations without messages": "Seznam uložených konverzací na Macu bez zpráv",
   "Read user and assistant messages in a saved conversation": "Čtení zpráv uživatele a asistenta v uložené konverzaci",
   "Mac workspace": "Pracovní prostor Macu",
-  "Connect to the native app using its separate App Bridge key. The key stays in this page only.": "Připoj se k nativní aplikaci pomocí samostatného klíče App Bridge. Klíč zůstává pouze na této stránce.",
   "App Bridge URL": "Adresa App Bridge",
-  "App Bridge key": "Klíč App Bridge",
   "Connect": "Připojit",
   "New browser chat": "Nový chat v prohlížeči",
   "Browser conversations": "Konverzace v prohlížeči",
@@ -1246,5 +1244,12 @@ const CS: Record<string, string> = {
   "Separate opt-in App Bridge": "Samostatně povolovaný App Bridge",
   "Use the Mac workspace to connect to the native app with its own key. Write operations require explicit configuration.": "Připoj se k nativní aplikaci v pracovním prostoru Macu pomocí jejího vlastního klíče. Zápis vyžaduje výslovné povolení.",
   "Use the existing Studio address. No separate reverse proxy route is required.": "Použij stávající adresu Studia. Samostatná cesta v reverzní proxy není potřeba.",
+  "Sign in with the password set in Mac Settings, or the existing App Bridge key.": "Přihlas se heslem nastaveným v aplikaci na Macu nebo původním klíčem App Bridge.",
+  "Password or App Bridge key": "Heslo nebo klíč App Bridge",
+  "Incorrect password or password login is not enabled on the Mac.": "Nesprávné heslo nebo přihlášení heslem není na Macu povoleno.",
+  "Too many login attempts. Wait and try again.": "Příliš mnoho pokusů o přihlášení. Počkejte a zkuste to znovu.",
+  "Mac login expired or was rejected. Sign in again.": "Přihlášení k Macu vypršelo nebo bylo odmítnuto. Přihlaste se znovu.",
+  "Exchange a web password for a temporary session key": "Vyměnit webové heslo za dočasný klíč relace",
+  "Revoke the current password session": "Zneplatnit aktuální relaci přihlášenou heslem",
 };
 export { CS };

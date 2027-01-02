@@ -8,6 +8,8 @@
   const base = $derived(connection.active.url);
   // The native app uses its own authenticated listener, not the inference server.
   const appBridge = $derived([
+    { method: "POST", path: "/app/v1/auth/login", description: t("Exchange a web password for a temporary session key") },
+    { method: "POST", path: "/app/v1/auth/logout", description: t("Revoke the current password session") },
     { method: "GET", path: "/app/v1/capabilities", description: t("List supported App Bridge capabilities") },
     { method: "GET", path: "/app/v1/chats", description: t("List saved Mac conversations without messages") },
     { method: "GET", path: "/app/v1/chats/{id}", description: t("Read user and assistant messages in a saved conversation") },

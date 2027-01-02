@@ -1,4 +1,4 @@
-import { BridgeClient, defaultBridgeURL, MAX_NATIVE_ATTACHMENTS, MAX_NATIVE_ATTACHMENT_BYTES, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile, type MacModels, type MacProcess } from "../core/app-bridge";
+import { BridgeClient, BridgeUnauthorized, defaultBridgeURL, MAX_NATIVE_ATTACHMENTS, MAX_NATIVE_ATTACHMENT_BYTES, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile, type MacModels, type MacProcess } from "../core/app-bridge";
 import { t } from "../i18n/i18n";
 
 const idle = (): MacTurnState => ({ active: false, approvalPending: false, approvals: [] });
@@ -48,18 +48,19 @@ export class MacWorkspace {
   }
 
   private report(e: unknown) {
+    if (e instanceof BridgeUnauthorized && this.client) this.disconnect();
     this.error = e instanceof Error ? e.message : t("App Bridge request failed");
   }
 
   async connect(key: string) {
     const generation = this.generation;
-    const next = new BridgeClient(this.url, key);
+    const next = /^[0-9a-f]{64}$/.test(key) ? new BridgeClient(this.url, key) : await BridgeClient.login(this.url, key);
     const c = await next.capabilities();
     if (c.version !== 1 || !c.capabilities.includes("chats.list")) throw Error(t("Unsupported App Bridge"));
     const all = await next.chats();
     const agents = c.capabilities.includes("agents.list") ? await next.agents() : { agents: [] };
     const models = c.capabilities.includes("models.list") ? await next.models() : {models:[], loading:false, active:false};
-    if (generation !== this.generation) return false;
+    if (generation !== this.generation) { void next.logout().catch(() => {}); return false; }
     this.client = next;
     this.caps = c.capabilities;
     this.chats = all.chats;
@@ -69,6 +70,7 @@ export class MacWorkspace {
   }
 
   disconnect() {
+    void this.client?.logout().catch(() => {});
     this.generation++;
     this.selection++;
     this.revision++;

@@ -82,8 +82,9 @@
   }
   async function connect() {
     await mac.work(async () => {
-      if (await mac.connect(key)) {
-        key = "";
+      const credential = key;
+      key = "";
+      if (await mac.connect(credential)) {
         if (!showFiles && !showProcesses) app.openNative(mac.chats[0]?.id ?? "");
       }
     });
@@ -93,11 +94,11 @@
 <section class="api-screen mac-bridge" class:mac-library={showFiles}>
   <h1>{t(showFiles ? "Mac files" : showProcesses ? "Agent processes" : "Mac workspace")}</h1>
   {#if !mac.client}
-    <p>{t("Connect to the native app using its separate App Bridge key. The key stays in this page only.")}</p>
+    <p>{t("Sign in with the password set in Mac Settings, or the existing App Bridge key.")}</p>
     <p>{t("Use the existing Studio address. No separate reverse proxy route is required.")}</p>
     <form novalidate onsubmit={(e) => { e.preventDefault(); void connect(); }}>
       <label>{t("App Bridge URL")} <input aria-label={t("App Bridge URL")} bind:value={mac.url} type="url" autocomplete="off" /></label>
-      <label>{t("App Bridge key")} <input aria-label={t("App Bridge key")} bind:value={key} type="password" autocomplete="off" /></label>
+      <label>{t("Password or App Bridge key")} <input aria-label={t("Password or App Bridge key")} bind:value={key} type="password" autocomplete="current-password" /></label>
       <button type="submit" disabled={mac.busy || !key || !mac.url.trim()}>{t("Connect")}</button>
     </form>
   {:else}

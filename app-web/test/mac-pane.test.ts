@@ -7,6 +7,35 @@ let ui: Awaited<ReturnType<typeof mountApp>> | undefined;
 afterEach(() => { setLanguage("en"); ui?.unmount(); });
 
 describe("Mac workspace", () => {
+  it("signs in with a password, uses a session key and returns to login after expiry", async () => {
+    const api = mockApi(), baseFetch = api.fetch;
+    const token = "b".repeat(64), password = "remember this password";
+    const native: {path:string; key:string|null; body:unknown}[] = [];
+    let expired = false;
+    api.fetch = async (input, init = {}) => {
+      const path = new URL(String(input)).pathname;
+      if (!path.startsWith("/app/v1/")) return baseFetch(input, init);
+      const key = new Headers(init.headers).get("X-App-Bridge-Key");
+      native.push({path, key, body:init.body});
+      if (path.endsWith("/auth/login")) return Response.json({token});
+      if (key !== token || expired) return new Response("", {status:401});
+      if (path.endsWith("/capabilities")) return Response.json({version:1,capabilities:["chats.list"]});
+      if (path.endsWith("/chats")) return Response.json({chats:[]});
+      return Response.json({});
+    };
+    ui = await mountApp({hash:"#mac",api});
+    await ui.type(".mac-bridge input[type=password]", password);
+    ui.q(".mac-bridge form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
+    await vi.waitFor(() => expect(ui!.app.mac.client).toBeDefined());
+    expect(native[0]).toEqual({path:"/app/v1/auth/login",key:null,body:JSON.stringify({password})});
+    expect(native.slice(1).every(row => row.key === token)).toBe(true);
+    await vi.waitFor(() => expect(ui!.app.router.view).toBe("native-chat"));
+    expired = true;
+    await ui.app.mac.poll(true);
+    await vi.waitFor(() => expect(ui!.app.router.view).toBe("mac"));
+    expect(ui.app.mac.client).toBeUndefined();
+    expect(ui.root.textContent).toContain("Sign in again");
+  });
   it("uses the bridge key only for native routes, loads a native transcript and sends through the native engine", async () => {
     const api = mockApi();
     const baseFetch = api.fetch;

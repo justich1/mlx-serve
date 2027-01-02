@@ -1377,9 +1377,7 @@ const ZH: Record<string, string> = {
   "List saved Mac conversations without messages": "列出 Mac 上已保存的对话（不含消息）",
   "Read user and assistant messages in a saved conversation": "读取已保存对话中的用户和助手消息",
   "Mac workspace": "Mac 工作区",
-  "Connect to the native app using its separate App Bridge key. The key stays in this page only.": "使用独立的 App Bridge 密钥连接原生应用。密钥仅保留在当前页面。",
   "App Bridge URL": "App Bridge 地址",
-  "App Bridge key": "App Bridge 密钥",
   "Connect": "连接",
   "New browser chat": "新建浏览器对话",
   "Browser conversations": "浏览器对话",
@@ -1439,6 +1437,12 @@ const ZH: Record<string, string> = {
   "Separate opt-in App Bridge": "单独启用的 App Bridge",
   "Use the Mac workspace to connect to the native app with its own key. Write operations require explicit configuration.": "在 Mac 工作区使用独立密钥连接原生应用。写入操作需要明确配置。",
   "Use the existing Studio address. No separate reverse proxy route is required.": "使用现有的 Studio 地址，无需单独配置反向代理路径。",
+  "Sign in with the password set in Mac Settings, or the existing App Bridge key.": "使用 Mac 设置中的密码或现有 App Bridge 密钥登录。",
+  "Password or App Bridge key": "密码或 App Bridge 密钥",
+  "Incorrect password or password login is not enabled on the Mac.": "密码错误，或 Mac 未启用密码登录。",
+  "Too many login attempts. Wait and try again.": "登录尝试过多，请稍后重试。",
+  "Mac login expired or was rejected. Sign in again.": "Mac 登录已过期或被拒绝，请重新登录。",
+  "Exchange a web password for a temporary session key": "将网页密码换取临时会话密钥",
+  "Revoke the current password session": "撤销当前密码会话",
 };
-
 export { ZH };

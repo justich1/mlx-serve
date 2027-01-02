@@ -2106,6 +2106,57 @@ private struct PluginsSectionContent: View {
     }
 }
 
+/// Password setup is local-only; changing the verifier revokes web sessions immediately.
+private struct AppBridgePasswordSettings: View {
+    @AppStorage(AppBridgePassword.defaultsKey) private var verifier = Data()
+    @State private var showSheet = false
+    @State private var password = ""
+    @State private var confirmation = ""
+    @State private var error = false
+    @State private var saving = false
+
+    var body: some View {
+        SettingsRow(title: "Web login password (App Bridge)",
+                    explainer: "Choose a password for Mac workspace login. The existing App Bridge key remains valid. Changing or removing the password signs out password sessions.") {
+            Button(L10n.text(verifier.isEmpty ? "Set web password" : "Change web password")) {
+                password = ""; confirmation = ""; error = false; showSheet = true
+            }
+        }
+        .sheet(isPresented: $showSheet, onDismiss: { password = ""; confirmation = "" }) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.text("Web login password (App Bridge)")).font(.headline)
+                Text(L10n.text("Use at least 12 characters. Choose a unique passphrase.")).foregroundStyle(.secondary)
+                SecureField(L10n.text("New web password"), text: $password)
+                SecureField(L10n.text("Confirm web password"), text: $confirmation)
+                if error { Text(L10n.text("Could not save web password.")).foregroundStyle(.red) }
+                HStack {
+                    if !verifier.isEmpty {
+                        Button(L10n.text("Disable password login"), role: .destructive) {
+                            verifier = Data(); showSheet = false
+                        }.disabled(saving)
+                    }
+                    Spacer()
+                    Button(L10n.text("Cancel")) { showSheet = false }.disabled(saving)
+                    Button(L10n.text("Save web password")) {
+                        let input = password
+                        password = ""; confirmation = ""; saving = true
+                        Task {
+                            let result = await Task.detached(priority: .userInitiated) { AppBridgePassword.verifier(for: input) }.value
+                            saving = false
+                            if let result { verifier = result; showSheet = false } else { error = true }
+                        }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(saving || password != confirmation || !AppBridgePassword.validPassword(password))
+                }
+            }
+            .padding(22)
+            .frame(width: 440)
+            .interactiveDismissDisabled(saving)
+        }
+    }
+}
+
 private struct ServerSectionContent: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var server: ServerManager
@@ -2304,6 +2355,7 @@ private struct ServerSectionContent: View {
                     .frame(width: 180).font(.app(.body))
             }
         }
+        AppBridgePasswordSettings()
         SettingsRow(
             title: "Automatically approve web tools (App Bridge)",
             explainer: "Trusted web clients can run enabled tools, including commands and file changes, without confirmation. Agents set to ask every time still ask. Applies to subsequent tool calls immediately."

@@ -75,8 +75,9 @@
   });
   $effect(() => app.storage.setItem("studio.activeChat", chat.c.active.id));
 
+  $effect(() => { if (router.view === "native-chat" && !mac.client) untrack(() => app.go("mac")); });
+
   onMount(() => {
-    if (router.view === "native-chat" && !mac.client) app.go("mac");
     const native = setInterval(() => void mac.poll(router.view === "native-chat", router.view === "mac-processes"), 2500);
     void chat.init();
     void image.init();

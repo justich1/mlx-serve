@@ -1092,3 +1092,14 @@
 "Trusted web clients can run enabled tools, including commands and file changes, without confirmation. Agents set to ask every time still ask. Applies to subsequent tool calls immediately." = "Důvěryhodní weboví klienti mohou spouštět povolené nástroje včetně příkazů a změn souborů bez potvrzení. Agenti nastavení na schvalování každého volání se budou ptát dál. Změna platí ihned pro další volání nástrojů.";
 
 "Output truncated — max tokens (%@) reached. Try breaking the task into smaller steps, or raise “max tokens” in Settings." = "Výstup byl zkrácen – dosažen limit výstupních tokenů (%@). Rozdělte úkol na menší kroky nebo zvyšte limit tokenů v nastavení.";
+
+"Web login password (App Bridge)" = "Heslo pro přihlášení na web (App Bridge)";
+"Choose a password for Mac workspace login. The existing App Bridge key remains valid. Changing or removing the password signs out password sessions." = "Zvolte heslo k pracovnímu prostoru Macu. Stávající klíč App Bridge zůstává platný. Změna nebo odstranění hesla odhlásí relace přihlášené heslem.";
+"Set web password" = "Nastavit webové heslo";
+"Change web password" = "Změnit webové heslo";
+"Use at least 12 characters. Choose a unique passphrase." = "Použijte alespoň 12 znaků. Zvolte jedinečnou heslovou frázi.";
+"New web password" = "Nové webové heslo";
+"Confirm web password" = "Potvrdit webové heslo";
+"Could not save web password." = "Webové heslo nelze uložit.";
+"Disable password login" = "Vypnout přihlašování heslem";
+"Save web password" = "Uložit webové heslo";

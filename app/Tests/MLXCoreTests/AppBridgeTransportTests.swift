@@ -45,6 +45,42 @@ final class AppBridgeTransportTests: XCTestCase {
         XCTAssertThrowsError(try AppBridgeAttachment.prepare(Array(repeating: upload, count: 9)))
     }
 
+    func testPasswordSessionsExpireRevokeAndInvalidateOnPasswordChange() throws {
+        let suite = "AppBridgePasswordTest.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var now: TimeInterval = 100
+        let auth = AppBridgePasswordAuth(defaults: defaults, clock: { now })
+        let password = "a memorable password"
+        XCTAssertNil(AppBridgePassword.verifier(for: "short"))
+        let verifier = try XCTUnwrap(AppBridgePassword.verifier(for: password))
+        XCTAssertNotEqual(verifier, AppBridgePassword.verifier(for: password))
+        defaults.set(verifier, forKey: AppBridgePassword.defaultsKey)
+        let login = auth.login(password: password)
+        XCTAssertEqual(login.status, 200)
+        let decoded = try JSONDecoder().decode([String:String].self, from: login.body)
+        let token = try XCTUnwrap(decoded["token"])
+        XCTAssertEqual(token.count, 64)
+        XCTAssertTrue(auth.valid(token))
+        auth.logout(token)
+        XCTAssertFalse(auth.valid(token))
+        now += 1
+        let next = try JSONDecoder().decode([String:String].self, from: auth.login(password: password).body)
+        let second = try XCTUnwrap(next["token"])
+        now += 86401
+        XCTAssertFalse(auth.valid(second))
+        let third = try XCTUnwrap(try JSONDecoder().decode([String:String].self, from: auth.login(password: password).body)["token"])
+        defaults.set(try XCTUnwrap(AppBridgePassword.verifier(for: "new memorable password")), forKey: AppBridgePassword.defaultsKey)
+        XCTAssertFalse(auth.valid(third))
+        for _ in 0..<5 {
+            XCTAssertEqual(auth.login(password: password).status, 401)
+            now += 1
+        }
+        XCTAssertEqual(auth.login(password: "new memorable password").status, 429)
+        now += 30
+        XCTAssertEqual(auth.login(password: "new memorable password").status, 200)
+    }
+
     func testRequestParsingAndFraming() throws {
         let header = "POST /app/v1/chats HTTP/1.1\r\nHost: 127.0.0.1:11235\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n"
         XCTAssertNil(try AppBridgeRequest.parse(Data(header.utf8)))
