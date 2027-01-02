@@ -6,6 +6,7 @@ import { AudioWorkspace } from "./state/audio-workspace.svelte";
 import { ChatWorkspace } from "./state/chat-workspace.svelte";
 import { Connection } from "./state/connection.svelte";
 import { ImageWorkspace } from "./state/image-workspace.svelte";
+import { MacWorkspace } from "./state/mac-workspace.svelte";
 import { MonitorWorkspace } from "./state/monitor-workspace.svelte";
 import { InterfacePreferences } from "./state/preferences.svelte";
 import { Router, type View } from "./state/router.svelte";
@@ -15,6 +16,7 @@ import { VideoWorkspace } from "./state/video-workspace.svelte";
 export const titles: Record<View, string> = {
   chat: N("New Chat"),
   mac: N("Mac workspace"),
+  "native-chat": N("New Chat"),
   api: N("API Reference"),
   models: N("Models"),
   monitoring: N("Monitoring"),
@@ -33,6 +35,7 @@ export class App {
   readonly prefs = new InterfacePreferences(this.storage);
   readonly connection = new Connection(pageServer(location), this.storage);
   readonly router = new Router();
+  readonly mac = new MacWorkspace();
   readonly library: Library;
   readonly chat: ChatWorkspace;
   readonly image: ImageWorkspace;
@@ -58,6 +61,20 @@ export class App {
     };
     apply();
     query.addEventListener("change", apply);
+  }
+
+  openNative(id: string) {
+    if (!this.mac.client) { this.go("mac"); return; }
+    if (id !== this.mac.selected) void this.mac.select(id);
+    this.go("native-chat");
+  }
+
+  newChat() {
+    if (this.mac.client && this.mac.canCreate && this.mac.writable) {
+      if (this.mac.busy) return;
+      void this.mac.select("");
+      this.go("native-chat");
+    } else this.chat.newChat();
   }
 
   /** Switch views; on a phone the sidebar closes over the new pane. */

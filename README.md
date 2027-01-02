@@ -81,7 +81,7 @@ Nativní historie, agenti a nastavení jsou v `~/.mlx-serve/`; instalační post
 | Čeština nativní aplikace | Částečný překlad, nepřeložené položky zůstávají anglicky |
 | Původní inference API, modely, nativní agenti a nástroje | Zachovány |
 | App Bridge | Volitelný autentizovaný transport na localhost nebo přes autorizovanou VPN/LAN proxy |
-| Konverzace a agenti | Živá historie z Macu, nové chaty a textové zprávy přes nativní engine |
+| Konverzace a agenti | Živá historie z Macu v levém seznamu konverzací, nové chaty a textové zprávy přes nativní engine |
 | Nativní nástroje chatu | Původní nástroje, konfigurace agenta a schvalování jednotlivých volání |
 | Knihovna z Macu | Seznam výstupů a uložených obrázkových/zvukových příloh chatů, stažení do 64 MiB |
 | Web přes HTTPS proxy a VPN/LAN | Podporováno přes stejnou HTTPS adresu se samostatnou cestou API |
@@ -108,7 +108,7 @@ chmod 600 ~/.mlx-serve/app-bridge.json
 - Nové i existující konverzace používají skutečný nativní `ChatTurnEngine`, nikoliv vlastní webový agentní loop. Nativní nastavení a vypnuté nástroje zůstávají platné. Webové tahy nepřebírají automatické schvalování agenta; volání vyžadují výslovné schválení, kromě existujícího bezpečného vyhledávání dokumentů. Ve webu lze schválit jen výzvy vzniklé jeho vlastním tahem; dlouhé argumenty se schvalují na Macu.
 - Pro přístup přes již existující HTTPS proxy není potřeba měnit její konfiguraci. Do `allowedOrigins` v konfiguraci App Bridge přidej přesnou HTTPS adresu Studia podle [návodu pro VPN/LAN](docs/app-bridge-proxy.md). Web automaticky předvyplní svou vlastní adresu včetně případného podadresáře. Přímý nešifrovaný přístup k App Bridge mimo localhost záměrně není podporován.
 - Původní webová knihovna (IndexedDB) zůstává oddělená. Sekce **Soubory na Macu** čte generace z `~/.mlx-serve/generations/` a obrázky/zvuk referencované běžnými chaty v `~/.mlx-serve/attachments/`. Neprochází celý disk ani agentní pracovní adresáře; video přílohy ukládají jen vzorkované snímky. Větší soubory jsou v seznamu, ale stahování má zatím limit 64 MiB. Rozhraní nemá mazání ani zápis souborů.
-- Web při odchodu z pracovního prostoru zahodí klíč, nativní tah však běží dál a jeho výsledek se uloží do Macu. Po opětovném připojení lze pokračovat v téže konverzaci.
+- Po připojení se konverzace z Macu automaticky zobrazí v běžném levém panelu a používají standardní vzhled chatu. Tlačítko + vytvoří nový nativní chat (pokud je zápis povolený); prohlížečové chaty jsou oddělené a mají vlastní +. Nativní historie se nekopíruje do prohlížeče. Klíč zůstane v paměti stránky při přepínání sekcí, po obnovení stránky nebo odpojení je nutné jej zadat znovu. Nativní tah běží i při odchodu z chatu a výsledek se uloží do Macu.
 
 Přehled všech cest je v záložce API. Před sloučením a používáním ověř tento nový transport na skutečném Apple Silicon Macu; automatické webové testy samy neověřují nativní síťový listener.
 

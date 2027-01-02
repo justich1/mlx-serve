@@ -12,6 +12,7 @@
   import Chat from "./panes/Chat.svelte";
   import Image from "./panes/Image.svelte";
   import Library from "./panes/Library.svelte";
+  import NativeChat from "./panes/NativeChat.svelte";
   import Mac from "./panes/Mac.svelte";
   import Models from "./panes/Models.svelte";
   import Monitoring from "./panes/Monitoring.svelte";
@@ -23,8 +24,8 @@
   // svelte-ignore state_referenced_locally
   setContext(appKey, app);
   // svelte-ignore state_referenced_locally
-  const { connection, prefs, router, chat, image, audio, video, monitor } = app;
-  const paneTitle = $derived(router.view === "chat" ? (chat.c.active.title === "New Chat" ? t("New Chat") : chat.c.active.title) : t(titles[router.view]));
+  const { connection, prefs, router, chat, image, audio, video, monitor, mac } = app;
+  const paneTitle = $derived(router.view === "native-chat" ? (mac.title || t("New Chat")) : router.view === "chat" ? (chat.c.active.title === "New Chat" ? t("New Chat") : chat.c.active.title) : t(titles[router.view]));
   let content = $state<HTMLElement>();
 
   function go(view: View) {
@@ -46,7 +47,7 @@
     root.lang = language.current;
   });
   $effect(() => {
-    document.body.dataset.workspace = router.view;
+    document.body.dataset.workspace = router.view === "native-chat" ? "chat" : router.view;
     document.title = t("%@ — MLX Serve Studio", [paneTitle]);
   });
   $effect(() => {
@@ -75,6 +76,8 @@
   $effect(() => app.storage.setItem("studio.activeChat", chat.c.active.id));
 
   onMount(() => {
+    if (router.view === "native-chat" && !mac.client) app.go("mac");
+    const native = setInterval(() => void mac.poll(router.view === "native-chat"), 2500);
     void chat.init();
     void image.init();
     void audio.init();
@@ -94,6 +97,8 @@
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      clearInterval(native);
+      mac.disconnect();
       clearInterval(info);
       clearInterval(status);
       document.removeEventListener("visibilitychange", visibility);
@@ -133,7 +138,7 @@
     content?.focus();
   }}>{t("Skip to content")}</a
 >
-<Sidebar {app} {go} newChat={() => chat.newChat()}>
+<Sidebar {app} {go} newChat={() => app.newChat()}>
   {#snippet sessions()}<SessionList />{/snippet}
 </Sidebar>
 <button class="scrim" id="scrim" aria-label={t("Close sidebar")} hidden={!app.sidebarOpen || !app.phone} onclick={closeSidebar}></button>
@@ -147,8 +152,10 @@
   <main id="content" tabindex="-1" bind:this={content}>
     {#if router.view === "chat"}
       <Chat {app} />
+    {:else if router.view === "native-chat"}
+      <NativeChat {app} />
     {:else if router.view === "mac"}
-      <Mac />
+      <Mac {app} />
     {:else if router.view === "image"}
       <Image {app} />
     {:else if router.view === "audio"}
