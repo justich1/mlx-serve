@@ -12,9 +12,10 @@ enum AppBridgeLibrary {
         let size: Int
         let modifiedAt: Date
         let downloadable: Bool
+        let folderPath: [String]
         fileprivate let url: URL
 
-        enum CodingKeys: String, CodingKey { case id, name, kind, size, modifiedAt, downloadable }
+        enum CodingKeys: String, CodingKey { case id, name, kind, size, modifiedAt, downloadable, folderPath }
     }
 
     static func catalog(mediaRoots: [String: String], attachmentPaths: [String], attachmentRoot: String) -> [Entry] {
@@ -57,7 +58,44 @@ enum AppBridgeLibrary {
         let id = SHA256.hash(data: Data(canonical.path.utf8)).map { String(format: "%02x", $0) }.joined()
         return Entry(id: id, name: canonical.lastPathComponent, kind: kind, size: size,
                      modifiedAt: attrs[.modificationDate] as? Date ?? .distantPast,
-                     downloadable: size <= maxDownload, url: canonical)
+                     downloadable: size <= maxDownload, folderPath: folders(canonical), url: canonical)
+    }
+
+    /// Home-relative labels preserve the directory hierarchy without publishing the account name.
+    private static func folders(_ file: URL) -> [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
+        let parent = file.deletingLastPathComponent().path
+        if parent == home { return ["~"] }
+        let inHome = parent.hasPrefix(home + "/")
+        let path = inHome ? String(parent.dropFirst(home.count + 1)) : parent
+        var parts = path.split(separator: "/").map(String.init)
+        if !parts.isEmpty { parts[0] = (inHome ? "~/" : "/") + parts[0] }
+        return parts
+    }
+
+    /// Recursive listing is a separate, local opt-in. Never use a URL from a web request as a root.
+    static func projectCatalog(roots: [String]) -> (entries: [Entry], limited: Bool) {
+        let fm = FileManager.default
+        var entries: [String: Entry] = [:]
+        var visited = 0
+        for path in roots {
+            guard let approved = projectRoot(NSString(string: path).expandingTildeInPath) else { continue }
+            let root = approved.resolvingSymlinksInPath()
+            guard let enumerator = fm.enumerator(at: root,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]) else { continue }
+            for case let file as URL in enumerator {
+                visited += 1
+                if visited > 20_000 || entries.count >= 4_000 { return (Array(entries.values), true) }
+                guard let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                      values.isSymbolicLink != true else { enumerator.skipDescendants(); continue }
+                if values.isDirectory == true {
+                    if file.resolvingSymlinksInPath().path != file.path { enumerator.skipDescendants() }
+                    continue
+                }
+                if let item = entry(file, root: root, kind: "output") { entries[item.id] = item }
+            }
+        }
+        return (Array(entries.values), false)
     }
 
     struct Linked: Encodable, Sendable {

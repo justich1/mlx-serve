@@ -77,7 +77,7 @@
 
   onMount(() => {
     if (router.view === "native-chat" && !mac.client) app.go("mac");
-    const native = setInterval(() => void mac.poll(router.view === "native-chat"), 2500);
+    const native = setInterval(() => void mac.poll(router.view === "native-chat", router.view === "mac-processes"), 2500);
     void chat.init();
     void image.init();
     void audio.init();
@@ -154,7 +154,7 @@
       <Chat {app} />
     {:else if router.view === "native-chat"}
       <NativeChat {app} />
-    {:else if router.view === "mac"}
+    {:else if router.view === "mac" || router.view === "mac-files" || router.view === "mac-processes"}
       <Mac {app} />
     {:else if router.view === "image"}
       <Image {app} />

@@ -16,6 +16,8 @@ import { VideoWorkspace } from "./state/video-workspace.svelte";
 export const titles: Record<View, string> = {
   chat: N("New Chat"),
   mac: N("Mac workspace"),
+  "mac-files": N("Mac files"),
+  "mac-processes": N("Agent processes"),
   "native-chat": N("New Chat"),
   api: N("API Reference"),
   models: N("Models"),

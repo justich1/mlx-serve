@@ -1,4 +1,4 @@
-export const views = ["chat", "native-chat", "mac", "image", "audio", "video", "library", "monitoring", "models", "settings", "api"] as const;
+export const views = ["chat", "native-chat", "mac", "mac-files", "mac-processes", "image", "audio", "video", "library", "monitoring", "models", "settings", "api"] as const;
 export type View = (typeof views)[number];
 
 /** `#monitor` is the public name of the Monitoring view; every other view uses its own name. */

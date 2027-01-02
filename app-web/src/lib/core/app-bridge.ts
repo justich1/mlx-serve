@@ -15,7 +15,8 @@ export type MacModel = { id: string; name: string; detail: string; loaded: boole
 export type MacModels = { models: MacModel[]; selected?: string; loading: boolean; active: boolean; loadedName?: string };
 export type MacApproval = { id: string; sessionId: string; tool: string; arguments: string; canApprove: boolean };
 export type MacTurnState = { active: boolean; approvalPending: boolean; approvals: MacApproval[] };
-export type MacFile = { id: string; name: string; kind: string; size: number; modifiedAt: string; downloadable: boolean };
+export type MacProcess = { handle: string; pid: number; command: string; sessionId: string; sessionTitle: string; startedAt: string; sandboxed: boolean };
+export type MacFile = { id: string; name: string; kind: string; size: number; modifiedAt: string; downloadable: boolean; folderPath?: string[] };
 
 /** No credentials travel through plain HTTP outside the local machine. */
 export function bridgeURL(value: string) {
@@ -96,6 +97,7 @@ export class BridgeClient {
   }
   stop(id: string) { return this.json<{ ok: boolean }>("/chats/" + encodeURIComponent(id) + "/stop", {}); }
   approve(id: string, allow: boolean) { return this.json<{ ok: boolean }>("/approvals/" + encodeURIComponent(id), { allow }); }
-  files() { return this.json<{ files: MacFile[] }>("/library"); }
+  processes() { return this.json<{ processes: MacProcess[] }>("/processes"); }
+  files() { return this.json<{ files: MacFile[]; limited?: boolean; projectFoldersEnabled?: boolean }>("/library"); }
   async file(id: string) { return (await this.request("/library/" + encodeURIComponent(id))).blob(); }
 }

@@ -29,6 +29,8 @@
   });
   const main: [View, string, IconName][] = [
     ["mac", N("Mac workspace"), "library"],
+    ["mac-files", N("Mac files"), "folder"],
+    ["mac-processes", N("Agent processes"), "activity"],
     ["models", N("Models"), "layers"],
     ["monitoring", N("Monitoring"), "activity"],
     ["api", N("API"), "info"],

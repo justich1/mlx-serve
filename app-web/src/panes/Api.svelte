@@ -13,6 +13,7 @@
     { method: "GET", path: "/app/v1/chats/{id}", description: t("Read user and assistant messages in a saved conversation") },
     { method: "GET", path: "/app/v1/chats/{id}/state", description: t("Read native turn state and pending tool approvals") },
     { method: "GET", path: "/app/v1/agents", description: t("List native agents") },
+    { method: "GET", path: "/app/v1/processes", description: t("List running processes of native conversations") },
     { method: "GET", path: "/app/v1/library", description: t("List Mac files") },
     { method: "GET", path: "/app/v1/library/{id}", description: t("Download a Mac file") },
     { method: "POST", path: "/app/v1/chats", description: t("Create a native conversation") },

@@ -145,4 +145,26 @@ final class AppBridgeTransportTests: XCTestCase {
         XCTAssertNil(AppBridgeLibrary.file(id: secret.path, in: files))
         XCTAssertEqual(AppBridgeLibrary.file(id: try XCTUnwrap(files.first).id, in: files)?.body, Data([1]))
     }
+    func testSharedProjectCatalogIncludesUnlinkedFilesAndPreservesLocation() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let project = root.appendingPathComponent("Shared/ShoppingList")
+        try fm.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let output = project.appendingPathComponent("result.zip")
+        try Data([42]).write(to: output)
+        let outside = root.appendingPathComponent("outside.txt")
+        try Data([1]).write(to: outside)
+        try Data([2]).write(to: project.appendingPathComponent(".env"))
+        try fm.createSymbolicLink(at: project.appendingPathComponent("escape"), withDestinationURL: root)
+        try fm.linkItem(at: outside, to: project.appendingPathComponent("hardlink"))
+        let files = AppBridgeLibrary.projectCatalog(roots: [root.appendingPathComponent("Shared").path])
+        XCTAssertEqual(files.entries.map(\.name), ["result.zip"])
+        let item = try XCTUnwrap(files.entries.first)
+        XCTAssertEqual(Array(item.folderPath.suffix(2)), ["Shared", "ShoppingList"])
+        XCTAssertEqual(AppBridgeLibrary.file(id: item.id, in: files.entries)?.body, Data([42]))
+        XCTAssertFalse(files.limited)
+        XCTAssertTrue(AppBridgeLibrary.projectCatalog(roots: []).entries.isEmpty)
+    }
+
 }

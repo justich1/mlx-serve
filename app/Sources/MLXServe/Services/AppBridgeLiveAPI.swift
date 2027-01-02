@@ -18,6 +18,7 @@ final class AppBridgeLiveAPI {
     private weak var appState: AppState?
     private let allowTurns: Bool
     private let downloadRoots: [String]
+    private let libraryRoots: [String]
     private var approvals: [UUID: Approval] = [:]
     private struct Approval: Encodable {
         let id: UUID
@@ -32,6 +33,28 @@ final class AppBridgeLiveAPI {
         let modelLocked: Bool
         let pinnedModelId: String?
     }
+    struct ProcessRow: Encodable {
+        let handle: String
+        let pid: Int32
+        let command: String
+        let sessionId: UUID
+        let sessionTitle: String
+        let startedAt: Date
+        let sandboxed: Bool
+    }
+    private struct Processes: Encodable { let processes: [ProcessRow] }
+
+    static func activeProcesses(_ processes: [ManagedProcess], sessions: [ChatSession]) -> [ProcessRow] {
+        let titles = Dictionary(sessions.filter { $0.taskRunId == nil && !$0.isExternalBridge }
+            .map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        return processes.compactMap { process -> ProcessRow? in
+            guard process.status.isAlive, let id = process.sessionId, let title = titles[id] else { return nil }
+            return ProcessRow(handle: process.handle, pid: process.pid,
+                command: String(process.command.prefix(4096)), sessionId: id,
+                sessionTitle: title, startedAt: process.startedAt, sandboxed: process.isSandboxed)
+        }.sorted { $0.startedAt > $1.startedAt }
+    }
+
     private struct ModelRow: Encodable {
         let id: String
         let name: String
@@ -61,12 +84,13 @@ final class AppBridgeLiveAPI {
     private struct Failure: Encodable { let error: String }
     private struct OK: Encodable { let ok = true }
     private struct Agents: Encodable { let agents: [AgentRow] }
-    private struct Files: Encodable { let files: [AppBridgeLibrary.Entry] }
+    private struct Files: Encodable { let files: [AppBridgeLibrary.Entry]; let limited: Bool; let projectFoldersEnabled: Bool }
 
-    init(appState: AppState, allowTurns: Bool, downloadRoots: [String] = []) {
+    init(appState: AppState, allowTurns: Bool, downloadRoots: [String] = [], libraryRoots: [String] = []) {
         self.appState = appState
         self.allowTurns = allowTurns
         self.downloadRoots = downloadRoots
+        self.libraryRoots = allowTurns ? libraryRoots : []
     }
 
     private func json(_ status: Int, _ value: some Encodable) -> AppBridgeAPI.Response {
@@ -135,7 +159,7 @@ final class AppBridgeLiveAPI {
         let method = request.method
         if method == "GET" && path == "/app/v1/capabilities" {
             var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download", "chats.downloads", "models.list"]
-            if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.rename", "chats.delete", "models.select", "chats.stop", "tools.approve"] }
+            if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.rename", "chats.delete", "models.select", "processes.list", "chats.stop", "tools.approve"] }
             return json(200, Capabilities(capabilities: caps))
         }
         if method == "GET" && path == "/app/v1/agents" {
@@ -151,10 +175,13 @@ final class AppBridgeLiveAPI {
                 (roots: projectRoots(app, session), texts: session.messages.filter(AppBridgeAPI.isDownloadMessage).map(\.content))
             }
             let attachmentRoot = AttachmentStore.root
+            let shared = libraryRoots
             let downloadId = path == "/app/v1/library" ? nil : String(path.dropFirst("/app/v1/library/".count))
             return await Task.detached(priority: .utility) { () -> AppBridgeResponse in
                 var files = AppBridgeLibrary.catalog(mediaRoots: roots, attachmentPaths: attachmentPaths, attachmentRoot: attachmentRoot)
                 var known = Set(files.map(\.id))
+                let projects = AppBridgeLibrary.projectCatalog(roots: shared)
+                for item in projects.entries where known.insert(item.id).inserted { files.append(item) }
                 for session in outputs {
                     for text in session.texts {
                         for link in AppBridgeLibrary.linked(in: text, projectRoots: session.roots, mediaRoots: roots) {
@@ -168,9 +195,14 @@ final class AppBridgeLiveAPI {
                 }
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601
-                guard let data = try? encoder.encode(Files(files: files)) else { return .init(status: 500, body: Data()) }
+                guard let data = try? encoder.encode(Files(files: files, limited: projects.limited, projectFoldersEnabled: !shared.isEmpty)) else { return .init(status: 500, body: Data()) }
                 return .init(status: 200, body: data)
             }.value
+        }
+        if method == "GET" && path == "/app/v1/processes" {
+            guard allowTurns else { return fail(403, "read_only") }
+            if app.processRegistry.hasAliveSandboxed { await app.processRegistry.reapExitedSandboxed() }
+            return json(200, Processes(processes: Self.activeProcesses(app.processRegistry.processes, sessions: visible(app))))
         }
         if method == "GET" && path == "/app/v1/models" {
             let tag = app.chatModelTag

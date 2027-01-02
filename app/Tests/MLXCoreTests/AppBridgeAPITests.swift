@@ -189,6 +189,24 @@ final class AppBridgeAPITests: XCTestCase {
         XCTAssertNotEqual(id, AppBridgeLiveAPI.modelID(remote))
     }
 
+    func testProcessOverviewIncludesOnlyLiveVisibleChatProcesses() {
+        let chat = ChatSession(title: "Service")
+        var hidden = ChatSession(title: "Hidden")
+        hidden.isExternalBridge = true
+        func managed(_ handle: String, _ session: UUID?, _ status: ProcessStatus) -> ManagedProcess {
+            ManagedProcess(handle: handle, pid: 123, label: "python", command: "python app.py",
+                           sessionId: session, startedAt: Date(), status: status,
+                           kind: .host(Process()), output: ProcessOutputBuffer())
+        }
+        let rows = AppBridgeLiveAPI.activeProcesses([
+            managed("bg1", chat.id, .running), managed("bg2", chat.id, .exited(0)),
+            managed("bg3", hidden.id, .running), managed("bg4", nil, .running)
+        ], sessions: [chat, hidden])
+        XCTAssertEqual(rows.map(\.handle), ["bg1"])
+        XCTAssertEqual(rows.first?.sessionTitle, "Service")
+        XCTAssertEqual(rows.first?.command, "python app.py")
+    }
+
     private func json(_ response: AppBridgeAPI.Response) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: response.body) as? [String: Any])
     }

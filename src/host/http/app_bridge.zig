@@ -49,7 +49,7 @@ fn allowed(method: []const u8, path: []const u8) bool {
     const get = eq(method, "GET") or eq(method, "OPTIONS");
     const post = eq(method, "POST") or eq(method, "OPTIONS");
     if (eq(tail, "chats")) return get or post;
-    if (eq(tail, "models")) return get;
+    if (eq(tail, "models") or eq(tail, "processes")) return get;
     if (eq(tail, "models/select")) return post;
     if (eq(tail, "capabilities") or eq(tail, "agents") or eq(tail, "library")) return get;
     var parts = std.mem.splitScalar(u8, tail, '/');
@@ -217,6 +217,8 @@ test "App Bridge only relays native routes and never sends proxy or inference cr
     try t.expect(allowed("POST", "/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/delete"));
     try t.expect(!allowed("GET", "/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/delete"));
     try t.expect(allowed("GET", "/app/v1/models"));
+    try t.expect(allowed("GET", "/app/v1/processes"));
+    try t.expect(!allowed("POST", "/app/v1/processes"));
     try t.expect(allowed("POST", "/app/v1/models/select"));
     try t.expect(!allowed("POST", "/app/v1/models/other"));
     try t.expect(allowed("GET", "/app/v1/library/" ++ key));

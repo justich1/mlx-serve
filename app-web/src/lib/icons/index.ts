@@ -17,6 +17,7 @@ export const icons = {
   cpu: `${rect(6, 6, 12, 12, 1.5)}${rect(9.5, 9.5, 5, 5)}M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3`,
   download: "M12 4v11M7 11l5 5 5-5M5 20h14",
   ellipsis: `${circle(12, 12, 9)}${dot(8, 12)}${dot(12, 12)}${dot(16, 12)}`,
+  folder: "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3z",
   film: `${rect(3, 4, 18, 16, 2)}M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4`,
   image: `${rect(3, 4, 18, 16, 2)}${circle(9, 10, 2)}M21 17l-5-5L7 20`,
   info: `${circle(12, 12, 9)}M12 11v5${dot(12, 8)}`,

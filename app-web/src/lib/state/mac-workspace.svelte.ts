@@ -1,4 +1,4 @@
-import { BridgeClient, defaultBridgeURL, MAX_NATIVE_ATTACHMENTS, MAX_NATIVE_ATTACHMENT_BYTES, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile, type MacModels } from "../core/app-bridge";
+import { BridgeClient, defaultBridgeURL, MAX_NATIVE_ATTACHMENTS, MAX_NATIVE_ATTACHMENT_BYTES, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile, type MacModels, type MacProcess } from "../core/app-bridge";
 import { t } from "../i18n/i18n";
 
 const idle = (): MacTurnState => ({ active: false, approvalPending: false, approvals: [] });
@@ -10,7 +10,10 @@ export class MacWorkspace {
   caps = $state<string[]>([]);
   chats = $state<MacChat[]>([]);
   agents = $state<MacAgent[]>([]);
+  processes = $state<MacProcess[]>([]);
   files = $state<MacFile[]>([]);
+  filesLimited = $state(false);
+  projectFoldersEnabled = $state(false);
   models = $state<MacModels>({models:[], loading:false, active:false});
   selected = $state("");
   agent = $state("");
@@ -70,7 +73,7 @@ export class MacWorkspace {
     this.selection++;
     this.revision++;
     this.client = undefined;
-    this.caps = []; this.chats = []; this.agents = []; this.files = []; this.models = {models:[],loading:false,active:false};
+    this.caps = []; this.chats = []; this.agents = []; this.files = []; this.processes = []; this.filesLimited = false; this.projectFoldersEnabled = false; this.models = {models:[],loading:false,active:false};
     this.selected = ""; this.agent = ""; this.messages = []; this.draft = ""; this.attachments = []; this.error = "";
     this.turn = idle(); this.tools = false; this.busy = false; this.loading = false;
   }
@@ -114,11 +117,11 @@ export class MacWorkspace {
     else if (includeChat) await this.refreshChat();
   }
 
-  async poll(includeChat: boolean) {
+  async poll(includeChat: boolean, includeProcesses = false) {
     if (!this.client || this.busy || this.loading || this.polling || document.hidden) return;
     this.polling = true;
     const c = this.client;
-    try { await this.refresh(includeChat); }
+    try { await this.refresh(includeChat); if (includeProcesses && this.caps.includes("processes.list")) await this.refreshProcesses(); }
     catch (e) { if (c === this.client) this.report(e); }
     finally { this.polling = false; }
   }
@@ -142,11 +145,22 @@ export class MacWorkspace {
     await this.refresh(false);
   }
 
+  async refreshProcesses() {
+    const c = this.client;
+    if (!c || !this.caps.includes("processes.list")) return;
+    const found = await c.processes();
+    if (c === this.client) this.processes = found.processes;
+  }
+
   async refreshFiles() {
     const c = this.client;
     if (!c) return;
     const found = await c.files();
-    if (c === this.client) this.files = found.files;
+    if (c === this.client) {
+      this.files = found.files;
+      this.filesLimited = !!found.limited;
+      this.projectFoldersEnabled = !!found.projectFoldersEnabled;
+    }
   }
 
   addAttachments(files: readonly File[]) {
