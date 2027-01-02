@@ -2,7 +2,8 @@ import { pageServer } from "./console";
 
 export type BridgeCapabilities = { version: number; capabilities: string[] };
 export type MacChat = { id: string; title: string; updatedAt: string; agentId?: string; mode?: string };
-export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean };
+export type MacToolCall = { id: string; name: string; arguments: string; argumentsTruncated?: boolean; result?: string; resultTruncated?: boolean; running: boolean };
+export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean; toolCalls?: MacToolCall[] };
 export type MacAgent = { id: string; name: string };
 export type MacApproval = { id: string; sessionId: string; tool: string; arguments: string; canApprove: boolean };
 export type MacTurnState = { active: boolean; approvalPending: boolean; approvals: MacApproval[] };

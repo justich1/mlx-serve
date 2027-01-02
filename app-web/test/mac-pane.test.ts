@@ -12,6 +12,15 @@ describe("Mac workspace", () => {
     const native: {path:string; method:string; body:unknown; auth:string|null}[] = [];
     const chats = [{id:"native",title:"Mac conversation",updatedAt:"2027-01-02"}];
     const key = "a".repeat(64);
+    let active = false;
+    const messages = [
+      {id:"m1",role:"assistant",content:"Saved on the Mac",streaming:false},
+      {id:"empty",role:"assistant",content:"",streaming:false},
+      {id:"call",role:"assistant",content:"",streaming:false,toolCalls:[
+        {id:"tc1",name:"run_command",arguments:"{\"command\":\"gradle --version\"}",result:"Gradle 8.7",running:false},
+        {id:"tc2",name:"list_files",arguments:"{}",running:true},
+      ]},
+    ];
     api.fetch = async (input, init = {}) => {
       const url = new URL(String(input));
       if (!url.pathname.startsWith("/app/v1/")) return baseFetch(input, init);
@@ -26,10 +35,10 @@ describe("Mac workspace", () => {
         }
         return json({chats});
       }
-      if (url.pathname.endsWith("/state")) return json({active:false, approvalPending:false, approvals:[]});
+      if (url.pathname.endsWith("/state")) return json({active, approvalPending:false, approvals:[]});
       if (url.pathname.endsWith("/turns")) return json({ok:true});
       if (url.pathname.endsWith("/library")) return json({files:[{id:"file",name:"native.png",kind:"images",size:5,downloadable:true}]});
-      return json({chat:{id:"native",title:"Mac conversation"},messages:[{id:"m1",role:"assistant",content:"Saved on the Mac",streaming:false}]});
+      return json({chat:{id:"native",title:"Mac conversation"},messages});
     };
     ui = await mountApp({hash:"#mac",api});
     expect(native).toEqual([]);
@@ -39,6 +48,22 @@ describe("Mac workspace", () => {
     expect(ui!.q("#session-list .native-session")?.textContent).toContain("Mac conversation");
     expect(ui!.q(".live-chat #transcript .message.assistant")?.textContent).toContain("Saved on the Mac");
     expect(ui!.app.router.view).toBe("native-chat");
+    expect(ui!.qa("#transcript .message")).toHaveLength(2);
+    expect(ui!.q("#transcript .native-tool summary")?.textContent).toContain("run_command");
+    expect(ui!.q("#transcript .native-tool")?.textContent).toContain("gradle --version");
+    expect(ui!.q("#transcript .native-tool")?.textContent).toContain("Gradle 8.7");
+    expect(ui!.qa("#transcript .native-tool")).toHaveLength(2);
+    active = true;
+    await ui!.app.mac.poll(true);
+    await vi.waitFor(() => expect(ui!.q("#transcript .native-tool.running summary")?.textContent).toContain("list_files"));
+    const pending = messages[2]!.toolCalls![1]!;
+    pending.result = "<img src=x onerror=alert(1)> files listed";
+    pending.running = false;
+    active = false;
+    await ui!.app.mac.poll(true);
+    await vi.waitFor(() => expect(ui!.qa("#transcript .native-tool")[1]?.textContent).toContain("files listed"));
+    expect(ui!.q("#transcript .native-tool img")).toBeNull();
+    expect(ui!.qa("#transcript .message")).toHaveLength(2);
     const local = ui!.q("#session-list .session-entry:not(.native-session) .nav-row")!;
     await ui!.click(local);
     expect(ui!.app.router.view).toBe("chat");

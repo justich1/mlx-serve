@@ -65,7 +65,7 @@ final class AppBridgeLiveAPI {
         let path = request.path
         let method = request.method
         if method == "GET" && path == "/app/v1/capabilities" {
-            var caps = ["chats.list", "chats.read", "chats.state", "agents.list", "library.list", "library.download"]
+            var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download"]
             if allowTurns { caps += ["chats.create", "chats.send", "chats.stop", "tools.approve"] }
             return json(200, Capabilities(capabilities: caps))
         }

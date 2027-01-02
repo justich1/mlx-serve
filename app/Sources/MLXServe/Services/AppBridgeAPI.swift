@@ -29,7 +29,7 @@ enum AppBridgeAPI {
 
     private struct Capabilities: Encodable {
         let version = 1
-        let capabilities = ["chats.list", "chats.read"]
+        let capabilities = ["chats.list", "chats.read", "chats.toolCalls"]
     }
 
     private struct ChatSummary: Encodable {
@@ -56,19 +56,43 @@ enum AppBridgeAPI {
         let chats: [ChatSummary]
     }
 
+    /// Only actual calls recorded by the engine, and their matching results.
+    /// Bound previews keep polling large terminal output from growing without limit.
+    private struct ToolCall: Encodable {
+        let id: String
+        let name: String
+        let arguments: String
+        let argumentsTruncated: Bool
+        let result: String?
+        let resultTruncated: Bool
+        let running: Bool
+
+        init(_ call: SerializedToolCall, result: String?, running: Bool) {
+            id = call.id
+            name = call.name
+            arguments = String(decoding: call.arguments.utf8.prefix(8192), as: UTF8.self)
+            argumentsTruncated = call.arguments.utf8.count > 8192
+            self.result = result.map { String(decoding: $0.utf8.prefix(16384), as: UTF8.self) }
+            resultTruncated = (result?.utf8.count ?? 0) > 16384
+            self.running = result == nil && running
+        }
+    }
+
     private struct Message: Encodable {
         let id: UUID
         let role: String
         let content: String
         let timestamp: Date
         let streaming: Bool
+        let toolCalls: [ToolCall]?
 
-        init(_ message: ChatMessage) {
+        init(_ message: ChatMessage, toolCalls: [ToolCall]) {
             id = message.id
             role = message.role.rawValue
             content = message.content
             timestamp = message.timestamp
             streaming = message.isStreaming
+            self.toolCalls = toolCalls.isEmpty ? nil : toolCalls
         }
     }
 
@@ -98,10 +122,44 @@ enum AppBridgeAPI {
                   let chat = persistent(sessions()).first(where: { $0.id == id }) else {
                 return reply(404, Failure(error: "not_found"))
             }
-            let messages = chat.messages
-                .filter { ($0.role == .user || $0.role == .assistant) && !$0.isAgentSummary && $0.toolCallId == nil }
-                .map(Message.init)
+            let messages = transcript(chat.messages)
             return reply(200, Transcript(chat: ChatSummary(chat), messages: messages))
+        }
+    }
+
+    private static func transcript(_ messages: [ChatMessage]) -> [Message] {
+        messages.indices.compactMap { index in
+            let message = messages[index]
+            guard (message.role == .user || message.role == .assistant),
+                  !message.isAgentSummary, message.toolCallId == nil else { return nil }
+            let recorded = message.role == .assistant && !message.failedRetry ? message.toolCalls ?? [] : []
+            var calls: [ToolCall] = []
+            if !recorded.isEmpty {
+                // IDs come from the model and can recur in later rounds.
+                // Match results only before the next ordinary message.
+                var results: [String: ChatMessage] = [:]
+                var running = false
+                for item in messages.dropFirst(index + 1) {
+                    if !item.isAgentSummary && item.toolCallId == nil &&
+                        (item.role == .user || item.role == .assistant) {
+                        running = false
+                        break
+                    }
+                    if item.isAgentSummary && item.isStreaming { running = true }
+                    if item.role == .system, let id = item.toolCallId {
+                        results[id] = item
+                    }
+                }
+                calls = recorded.map { call in
+                    let matched: String? = results[call.id].flatMap { item in
+                        item.toolName == call.name ? item.content : nil
+                    }
+                    return ToolCall(call, result: matched, running: running)
+                }
+            }
+            guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                  message.isStreaming || !calls.isEmpty else { return nil }
+            return Message(message, toolCalls: calls)
         }
     }
 

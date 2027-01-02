@@ -59,6 +59,51 @@ final class AppBridgeAPITests: XCTestCase {
                                             authorization: .readChats) { [chat] }.status, 404)
     }
 
+    func testToolCallsIncludeBoundedMatchedResultsAndOmitEmptyRows() throws {
+        var chat = ChatSession()
+        var first = ChatMessage(role: .assistant, content: "")
+        first.toolCalls = [
+            SerializedToolCall(id: "call", name: "run_command", arguments: "{\"command\":\"gradle --version\"}"),
+            SerializedToolCall(id: "pending", name: "list_files", arguments: String(repeating: "x", count: 10000))
+        ]
+        var progress = ChatMessage(role: .assistant, content: "tool summary")
+        progress.isAgentSummary = true
+        progress.isStreaming = true
+        var output = ChatMessage(role: .system, content: "Gradle 8.7 " + String(repeating: "a", count: 20000))
+        output.toolCallId = "call"
+        output.toolName = "run_command"
+        var hidden = ChatMessage(role: .system, content: "unmatched sensitive output")
+        hidden.toolCallId = "unmatched"
+        var later = ChatMessage(role: .assistant, content: "")
+        // A later round can reuse a model-generated ID; never reuse an old result.
+        later.toolCalls = [SerializedToolCall(id: "call", name: "run_command", arguments: "{}")]
+        var laterProgress = ChatMessage(role: .assistant, content: "tool summary")
+        laterProgress.isAgentSummary = true
+        laterProgress.isStreaming = true
+        chat.messages = [ChatMessage(role: .system, content: "private prompt"),
+                         ChatMessage(role: .assistant, content: ""), first, progress,
+                         output, hidden, later, laterProgress]
+        let path = "/app/v1/chats/" + chat.id.uuidString
+        let result = AppBridgeAPI.handle(method: "GET", path: path, authorization: .readChats) { [chat] }
+        let messages = try XCTUnwrap(try json(result)["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.count, 2)
+        let calls = try XCTUnwrap(messages.first?["toolCalls"] as? [[String: Any]])
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(calls[0]["name"] as? String, "run_command")
+        XCTAssertTrue((calls[0]["result"] as? String ?? "").hasPrefix("Gradle 8.7"))
+        XCTAssertEqual(calls[0]["resultTruncated"] as? Bool, true)
+        XCTAssertEqual(calls[0]["running"] as? Bool, false)
+        XCTAssertEqual(calls[1]["argumentsTruncated"] as? Bool, true)
+        XCTAssertEqual(calls[1]["running"] as? Bool, false)
+        let laterCalls = try XCTUnwrap(messages.last?["toolCalls"] as? [[String: Any]])
+        XCTAssertNil(laterCalls.first?["result"])
+        XCTAssertEqual(laterCalls.first?["running"] as? Bool, true)
+        let body = String(decoding: result.body, as: UTF8.self)
+        XCTAssertFalse(body.contains("unmatched sensitive output"))
+        XCTAssertFalse(body.contains("private prompt"))
+        XCTAssertFalse(body.contains("tool summary"))
+    }
+
     func testReadAPIRejectsWritesAndUnknownPathsWithoutReadingSessions() {
         for (method, path, status) in [
             ("POST", "/app/v1/chats", 405),
@@ -79,7 +124,7 @@ final class AppBridgeAPITests: XCTestCase {
                                             authorization: .readChats) { [] }
         let object = try json(response)
         XCTAssertEqual(object["version"] as? Int, 1)
-        XCTAssertEqual(object["capabilities"] as? [String], ["chats.list", "chats.read"])
+        XCTAssertEqual(object["capabilities"] as? [String], ["chats.list", "chats.read", "chats.toolCalls"])
     }
 
     private func json(_ response: AppBridgeAPI.Response) throws -> [String: Any] {

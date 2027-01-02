@@ -8,7 +8,8 @@
 
   let { app }: { app: App } = $props();
   const mac = $derived(app.mac);
-  const populated = $derived(!!mac.messages.length || mac.turn.active || mac.loading);
+  const visibleMessages = $derived(mac.messages.filter(m => m.content.trim() || m.streaming || m.toolCalls?.length));
+  const populated = $derived(!!visibleMessages.length || mac.turn.active || mac.loading);
   const canSend = $derived(mac.writable && (mac.selected || mac.canCreate) && !!mac.draft.trim() && !mac.loading && !mac.busy);
   let transcript = $state<HTMLElement>();
   let follow = $state(true);
@@ -39,17 +40,44 @@
     <div id="transcript" class="transcript" tabindex="0" aria-label={t("Conversation")} hidden={!populated} bind:this={transcript} onscroll={() => {
       if (transcript) follow = transcript.scrollHeight - transcript.clientHeight - transcript.scrollTop < 45;
     }}>
-      {#each mac.messages as m (m.id)}
+      {#each visibleMessages as m (m.id)}
         <article class="message {m.role === "user" ? "user" : "assistant"}">
           <div class="message-body">
-            <div class="message-text" class:markdown={m.role === "assistant"}>
-              {#if m.role === "assistant"}<Markdown source={m.content} />{:else}{m.content}{/if}
-            </div>
-            {#if m.streaming && !m.content}<span class="stream-wait">{t("Thinking…")}</span>{/if}
+            {#if m.content.trim()}
+              <div class="message-text" class:markdown={m.role === "assistant"}>
+                {#if m.role === "assistant"}<Markdown source={m.content} />{:else}{m.content}{/if}
+              </div>
+            {/if}
+            {#each m.toolCalls ?? [] as call, i (i)}
+              {@const running = mac.turn.active && call.running && call.result === undefined}
+              <details class="tool-card native-tool" class:running>
+                <summary>
+                  <Icon name="wrench" />
+                  <code>{call.name}</code>
+                  <span>{call.result !== undefined ? t("Tool result") : running ? t("Running…") : t("No result recorded")}</span>
+                  <span class="tool-chevron">›</span>
+                </summary>
+                <div class="tool-call-body">
+                  <section class="tool-result">
+                    <strong>{t("Tool arguments")}</strong>
+                    <pre>{call.arguments}</pre>
+                    {#if call.argumentsTruncated}<p>{t("Tool preview shortened; see the Mac for the full text.")}</p>{/if}
+                  </section>
+                  {#if call.result !== undefined}
+                    <section class="tool-result">
+                      <strong>{t("Tool result")}</strong>
+                      <pre>{call.result}</pre>
+                      {#if call.resultTruncated}<p>{t("Tool preview shortened; see the Mac for the full text.")}</p>{/if}
+                    </section>
+                  {/if}
+                </div>
+              </details>
+            {/each}
+            {#if m.streaming && !m.content && !m.toolCalls?.length}<span class="stream-wait">{t("Thinking…")}</span>{/if}
           </div>
           <footer>
             {#if m.timestamp && Number.isFinite(Date.parse(m.timestamp))}<time datetime={m.timestamp}>{new Date(m.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>{/if}
-            <button title={t("Copy Message")} aria-label={t("Copy Message")} onclick={async () => { if (!await copyText(m.content)) mac.error = t("Clipboard unavailable. Select the text and copy it manually."); }}><Icon name="copy" /></button>
+            {#if m.content.trim()}<button title={t("Copy Message")} aria-label={t("Copy Message")} onclick={async () => { if (!await copyText(m.content)) mac.error = t("Clipboard unavailable. Select the text and copy it manually."); }}><Icon name="copy" /></button>{/if}
           </footer>
         </article>
       {/each}
