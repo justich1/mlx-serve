@@ -27,7 +27,7 @@ export function defaultBridgeURL(location: Pick<Location, "origin" | "pathname">
 
 export class BridgeClient {
   readonly base: string;
-  constructor(base: string, private readonly key: string, private readonly fetcher: typeof fetch = fetch) {
+  constructor(base: string, private readonly key: string, private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init)) {
     this.base = bridgeURL(base);
     if (!/^[0-9a-f]{64}$/.test(key)) throw Error("Invalid App Bridge key");
   }

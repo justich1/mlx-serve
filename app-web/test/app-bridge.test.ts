@@ -3,6 +3,19 @@ import { BridgeClient, bridgeURL, defaultBridgeURL } from "../src/lib/core/app-b
 
 const token = "a".repeat(64);
 describe("App Bridge", () => {
+  it("calls the native global fetch with its required receiver", async () => {
+    const receiver = globalThis;
+    const nativeFetch = vi.fn(function (this: unknown) {
+      if (this !== receiver) throw new TypeError("Illegal invocation");
+      return Promise.resolve(new Response(JSON.stringify({version: 1, capabilities: ["chats.list"]})));
+    });
+    vi.stubGlobal("fetch", nativeFetch);
+    try {
+      const bridge = new BridgeClient(location.origin, token);
+      expect(await bridge.capabilities()).toEqual({version: 1, capabilities: ["chats.list"]});
+      expect(nativeFetch).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
   it("only sends the separate key to an explicit loopback or HTTPS endpoint", async () => {
     expect(bridgeURL("http://127.0.0.1:11235")).toBe("http://127.0.0.1:11235");
     expect(bridgeURL("https://mac.example.test/bridge/")).toBe("https://mac.example.test/bridge");
