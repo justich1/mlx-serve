@@ -89,6 +89,45 @@ final class AppBridgeTransportTests: XCTestCase {
         XCTAssertEqual(config.authorize(try request(origin: "https://studio.example.test", key: token, host: "wrong.example.test")), 403)
     }
 
+    func testLinkedProjectDownloadsAreScopedAndReadActualBytes() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let project = root.appendingPathComponent("project")
+        try fm.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let output = project.appendingPathComponent("Shopping List.zip")
+        let bytes = Data([0, 255, 42])
+        try bytes.write(to: output)
+        let secret = root.appendingPathComponent("secret.txt")
+        try Data([1]).write(to: secret)
+        let hidden = project.appendingPathComponent(".env")
+        try Data([2]).write(to: hidden)
+        let symlink = project.appendingPathComponent("escape.zip")
+        try fm.createSymbolicLink(at: symlink, withDestinationURL: secret)
+        let hardlink = project.appendingPathComponent("hardlink.zip")
+        try fm.linkItem(at: secret, to: hardlink)
+        let good = "[ZIP](sandbox:\(output.path.replacingOccurrences(of: " ", with: "%20")))"
+        let text = [
+            good, good, "[outside](sandbox:\(secret.path))",
+            "[symlink](sandbox:\(symlink.path))", "[hardlink](sandbox:\(hardlink.path))",
+            "[hidden](sandbox:\(hidden.path))", "[traversal](sandbox:\(project.path)/../secret.txt)",
+            "[directory](sandbox:\(project.path))", "[missing](sandbox:\(project.path)/missing.zip)"
+        ].joined(separator: "\n")
+        let linked = AppBridgeLibrary.linked(in: text, projectRoots: [project.path], mediaRoots: [:])
+        XCTAssertEqual(linked.count, 1)
+        let item = try XCTUnwrap(linked.first)
+        XCTAssertEqual(item.reference, good)
+        XCTAssertEqual(item.file.name, "Shopping List.zip")
+        XCTAssertEqual(AppBridgeLibrary.file(id: item.file.id, in: [item.file])?.body, bytes)
+        XCTAssertTrue(AppBridgeLibrary.linked(in: good, projectRoots: [], mediaRoots: [:]).isEmpty)
+        XCTAssertNil(AppBridgeLibrary.projectRoot("/"))
+        XCTAssertNil(AppBridgeLibrary.projectRoot(fm.homeDirectoryForCurrentUser.path))
+        // Replacing an approved file with a symlink after cataloging still cannot expose its target.
+        try fm.removeItem(at: output)
+        try fm.createSymbolicLink(at: output, withDestinationURL: secret)
+        XCTAssertNil(AppBridgeLibrary.file(id: item.file.id, in: [item.file]))
+    }
+
     func testLibraryDoesNotFollowSymlinksOrAcceptPaths() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

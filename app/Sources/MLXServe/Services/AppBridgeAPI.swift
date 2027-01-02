@@ -85,11 +85,12 @@ enum AppBridgeAPI {
         let timestamp: Date
         let streaming: Bool
         let imageNames: [String]?
+        let downloads: [AppBridgeLibrary.Linked]?
         let toolCalls: [ToolCall]?
         let truncationNotice: TruncationNotice.Notice?
         let errorNotice: ChatErrorNotice?
 
-        init(_ message: ChatMessage, toolCalls: [ToolCall]) {
+        init(_ message: ChatMessage, toolCalls: [ToolCall], downloads: [AppBridgeLibrary.Linked]?) {
             id = message.id
             role = message.role.rawValue
             content = message.content
@@ -101,6 +102,7 @@ enum AppBridgeAPI {
                 let prefix = image.id.uuidString + "_"
                 return filename.hasPrefix(prefix) ? String(filename.dropFirst(prefix.count)) : filename
             }
+            self.downloads = downloads
             self.toolCalls = toolCalls.isEmpty ? nil : toolCalls
             truncationNotice = message.truncationNotice
             errorNotice = message.errorNotice
@@ -113,6 +115,7 @@ enum AppBridgeAPI {
     }
 
     static func handle(method: String, path: String, authorization: Authorization,
+                       downloads: [UUID: [AppBridgeLibrary.Linked]] = [:],
                        sessions: () -> [ChatSession]) -> Response {
         guard case .readChats = authorization else {
             return reply(401, Failure(error: "unauthorized"))
@@ -133,12 +136,17 @@ enum AppBridgeAPI {
                   let chat = persistent(sessions()).first(where: { $0.id == id }) else {
                 return reply(404, Failure(error: "not_found"))
             }
-            let messages = transcript(chat.messages)
+            let messages = transcript(chat.messages, downloads: downloads)
             return reply(200, Transcript(chat: ChatSummary(chat), messages: messages))
         }
     }
 
-    private static func transcript(_ messages: [ChatMessage]) -> [Message] {
+    static func isDownloadMessage(_ message: ChatMessage) -> Bool {
+        message.role == .assistant && !message.isAgentSummary && message.toolCallId == nil &&
+            !message.failedRetry && !message.isStreaming && message.content.contains("sandbox:")
+    }
+
+    private static func transcript(_ messages: [ChatMessage], downloads: [UUID: [AppBridgeLibrary.Linked]]) -> [Message] {
         messages.indices.compactMap { index in
             let message = messages[index]
             guard (message.role == .user || message.role == .assistant),
@@ -171,7 +179,7 @@ enum AppBridgeAPI {
             guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                   message.isStreaming || !(message.images ?? []).isEmpty || !calls.isEmpty || message.truncationNotice != nil ||
                   message.errorNotice != nil else { return nil }
-            return Message(message, toolCalls: calls)
+            return Message(message, toolCalls: calls, downloads: isDownloadMessage(message) ? downloads[message.id] : nil)
         }
     }
 

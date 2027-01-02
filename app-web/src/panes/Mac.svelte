@@ -35,7 +35,7 @@
       <button onclick={() => { mac.disconnect(); key = ""; showFiles = false; }}>{t("Disconnect")}</button>
     </div>
     {#if showFiles}
-      <p>{t("Generated media and saved chat attachments from the Mac. Browser files stay in the original Library.")}</p>
+      <p>{t("Generated media, saved chat attachments and linked project files from the Mac. Browser files stay in the original Library.")}</p>
       {#if !mac.files.length}<p>{t("No files found")}</p>{/if}
       {#each mac.files as file (file.id)}
         <div class="mac-file">

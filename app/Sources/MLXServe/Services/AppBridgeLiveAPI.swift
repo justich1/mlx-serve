@@ -16,6 +16,7 @@ enum AppBridgeToolApproval {
 final class AppBridgeLiveAPI {
     private weak var appState: AppState?
     private let allowTurns: Bool
+    private let downloadRoots: [String]
     private var approvals: [UUID: Approval] = [:]
     private struct Approval: Encodable {
         let id: UUID
@@ -40,9 +41,10 @@ final class AppBridgeLiveAPI {
     private struct Agents: Encodable { let agents: [AgentRow] }
     private struct Files: Encodable { let files: [AppBridgeLibrary.Entry] }
 
-    init(appState: AppState, allowTurns: Bool) {
+    init(appState: AppState, allowTurns: Bool, downloadRoots: [String] = []) {
         self.appState = appState
         self.allowTurns = allowTurns
+        self.downloadRoots = downloadRoots
     }
 
     private func json(_ status: Int, _ value: some Encodable) -> AppBridgeAPI.Response {
@@ -60,12 +62,27 @@ final class AppBridgeLiveAPI {
         app.chatSessions.filter { $0.taskRunId == nil && !$0.isExternalBridge }
     }
 
+    private func projectRoots(_ app: AppState, _ session: ChatSession) -> [String] {
+        // Read-only bridges keep their previous generated-media/attachment scope.
+        guard allowTurns else { return [] }
+        let root = app.sidebarGroups.root(of: session.groupId)
+            ?? app.agent(forSession: session.id)?.workingDirectory
+            ?? session.workingDirectory ?? ChatSession.defaultWorkingDirectory
+        return [root] + downloadRoots
+    }
+
+    private func mediaRoots() -> [String: String] {
+        ["images": MediaStorage.imagesRoot, "videos": MediaStorage.videosRoot,
+         "audio": MediaStorage.audiosRoot, "music": MediaStorage.musicRoot,
+         "sound": MediaStorage.soundRoot, "models3d": MediaStorage.models3dRoot]
+    }
+
     func handle(_ request: AppBridgeRequest) async -> AppBridgeAPI.Response {
         guard let app = appState else { return fail(503, "app_unavailable") }
         let path = request.path
         let method = request.method
         if method == "GET" && path == "/app/v1/capabilities" {
-            var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download"]
+            var caps = ["chats.list", "chats.read", "chats.toolCalls", "chats.state", "agents.list", "library.list", "library.download", "chats.downloads"]
             if allowTurns { caps += ["chats.create", "chats.send", "chats.attachments", "chats.stop", "tools.approve"] }
             return json(200, Capabilities(capabilities: caps))
         }
@@ -77,13 +94,23 @@ final class AppBridgeLiveAPI {
             let attachmentPaths = visible(app).flatMap(\.messages).flatMap { message in
                 (message.images ?? []).compactMap(\.path) + (message.audio ?? []).compactMap(\.path)
             }
-            let roots = ["images": MediaStorage.imagesRoot, "videos": MediaStorage.videosRoot,
-                         "audio": MediaStorage.audiosRoot, "music": MediaStorage.musicRoot,
-                         "sound": MediaStorage.soundRoot, "models3d": MediaStorage.models3dRoot]
+            let roots = mediaRoots()
+            let outputs = visible(app).map { session in
+                (roots: projectRoots(app, session), texts: session.messages.filter(AppBridgeAPI.isDownloadMessage).map(\.content))
+            }
             let attachmentRoot = AttachmentStore.root
             let downloadId = path == "/app/v1/library" ? nil : String(path.dropFirst("/app/v1/library/".count))
             return await Task.detached(priority: .utility) { () -> AppBridgeResponse in
-                let files = AppBridgeLibrary.catalog(mediaRoots: roots, attachmentPaths: attachmentPaths, attachmentRoot: attachmentRoot)
+                var files = AppBridgeLibrary.catalog(mediaRoots: roots, attachmentPaths: attachmentPaths, attachmentRoot: attachmentRoot)
+                var known = Set(files.map(\.id))
+                for session in outputs {
+                    for text in session.texts {
+                        for link in AppBridgeLibrary.linked(in: text, projectRoots: session.roots, mediaRoots: roots) {
+                            if known.insert(link.file.id).inserted { files.append(link.file) }
+                        }
+                    }
+                }
+                files.sort { $0.modifiedAt > $1.modifiedAt }
                 if let id = downloadId {
                     return AppBridgeLibrary.file(id: id, in: files) ?? .init(status: 404, body: Data())
                 }
@@ -166,6 +193,24 @@ final class AppBridgeLiveAPI {
                     return result
                 }
                 return json(202, OK())
+            }
+        }
+        if method == "GET", parts.count == 4, parts[2] == "chats",
+           let id = UUID(uuidString: String(parts[3])),
+           let session = visible(app).first(where: { $0.id == id }) {
+            let roots = projectRoots(app, session)
+            let media = mediaRoots()
+            let texts = session.messages.filter(AppBridgeAPI.isDownloadMessage).map { ($0.id, $0.content) }
+            let downloads = await Task.detached(priority: .utility) {
+                var found: [UUID: [AppBridgeLibrary.Linked]] = [:]
+                for (id, text) in texts {
+                    let links = AppBridgeLibrary.linked(in: text, projectRoots: roots, mediaRoots: media)
+                    if !links.isEmpty { found[id] = links }
+                }
+                return found
+            }.value
+            return AppBridgeAPI.handle(method: method, path: path, authorization: .readChats, downloads: downloads) {
+                app.chatSessions
             }
         }
         return app.appBridgeResponse(method: method, path: path, authorization: .readChats)

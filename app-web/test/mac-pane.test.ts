@@ -15,7 +15,7 @@ describe("Mac workspace", () => {
     const key = "a".repeat(64);
     let active = false;
     const messages = [
-      {id:"m1",role:"assistant",content:"Saved on the Mac",streaming:false},
+      {id:"m1",role:"assistant",content:"Saved on the Mac [ShoppingListWeb.zip](sandbox:/Users/test/project/ShoppingListWeb.zip) [missing](sandbox:/missing.zip)",streaming:false,downloads:[{reference:"[ShoppingListWeb.zip](sandbox:/Users/test/project/ShoppingListWeb.zip)",file:{id:"a".repeat(64),name:"ShoppingListWeb.zip",kind:"output",size:5,downloadable:true}}]},
       {id:"empty",role:"assistant",content:"",streaming:false},
       {id:"stop",role:"assistant",content:"",streaming:false,truncationNotice:{cause:"repetitionLoop",maxTokens:4096}},
       {id:"cap",role:"assistant",content:"",streaming:false,truncationNotice:{cause:"maxTokens",maxTokens:4096}},
@@ -30,7 +30,7 @@ describe("Mac workspace", () => {
       if (!url.pathname.startsWith("/app/v1/")) return baseFetch(input, init);
       native.push({path:url.pathname, method:init.method ?? "GET", body:init.body, auth:new Headers(init.headers).get("X-App-Bridge-Key")});
       const json = (body:unknown) => new Response(JSON.stringify(body));
-      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.attachments","chats.create","chats.stop","tools.approve","agents.list","library.list"]});
+      if (url.pathname.endsWith("/capabilities")) return json({version:1, capabilities:["chats.list","chats.read","chats.state","chats.send","chats.downloads","chats.attachments","chats.create","chats.stop","tools.approve","agents.list","library.list"]});
       if (url.pathname.endsWith("/agents")) return json({agents:[{id:"agent",name:"Native agent"}]});
       if (url.pathname.endsWith("/chats")) {
         if (init.method === "POST") {
@@ -41,6 +41,7 @@ describe("Mac workspace", () => {
       }
       if (url.pathname.endsWith("/state")) return json({active, approvalPending:false, approvals:[]});
       if (url.pathname.endsWith("/turns")) return json({ok:true});
+      if (url.pathname.endsWith("/library/" + "a".repeat(64))) return new Response(new Uint8Array([1,2,3,4,5]));
       if (url.pathname.endsWith("/library")) return json({files:[{id:"file",name:"native.png",kind:"images",size:5,downloadable:true}]});
       return json({chat:{id:"native",title:"Mac conversation"},messages});
     };
@@ -52,6 +53,18 @@ describe("Mac workspace", () => {
     expect(ui!.q("#session-list .native-session")?.textContent).toContain("Mac conversation");
     expect(ui!.q(".live-chat #transcript .message.assistant")?.textContent).toContain("Saved on the Mac");
     expect(ui!.app.router.view).toBe("native-chat");
+    const artifact = ui!.q<HTMLButtonElement>(".native-downloads button")!;
+    expect(artifact?.textContent).toContain("ShoppingListWeb.zip");
+    expect(ui!.q("#transcript")?.textContent).not.toContain("sandbox:/Users/test");
+    expect(ui!.q("#transcript")?.textContent).toContain("File not found or outside a shared project folder.");
+    const downloaded = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await ui!.click(artifact);
+      await vi.waitFor(() => expect(native.some(r => r.path === "/app/v1/library/" + "a".repeat(64) && r.auth === key)).toBe(true));
+      await vi.waitFor(() => expect(downloaded).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(ui!.app.mac.busy).toBe(false));
+    } finally { downloaded.mockRestore(); }
+
     expect(ui!.qa("#transcript .message")).toHaveLength(5);
     expect(ui!.q("#transcript .native-tool summary")?.textContent).toContain("run_command");
     expect(ui!.q("#transcript .native-tool summary")?.textContent).toContain("gradle --version");

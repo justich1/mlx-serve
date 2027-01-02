@@ -2,10 +2,10 @@ import Foundation
 import CryptoKit
 import Darwin
 
-/// Only known generated media and visible chat attachments, not arbitrary paths.
+/// Known generated media, visible attachments and explicitly linked workspace outputs.
 enum AppBridgeLibrary {
     static let maxDownload = 64 * 1024 * 1024
-    struct Entry: Encodable {
+    struct Entry: Encodable, Sendable {
         let id: String
         let name: String
         let kind: String
@@ -21,22 +21,7 @@ enum AppBridgeLibrary {
         let fm = FileManager.default
         var entries: [String: Entry] = [:]
         func add(_ url: URL, root: URL, kind: String) {
-            let lexicalRoot = root.standardizedFileURL
-            let lexicalFile = url.standardizedFileURL
-            let resolvedRoot = lexicalRoot.resolvingSymlinksInPath()
-            guard lexicalFile.path.hasPrefix(lexicalRoot.path + "/"),
-                  (try? lexicalRoot.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return }
-            let relative = String(lexicalFile.path.dropFirst(lexicalRoot.path.count + 1))
-            let canonical = resolvedRoot.appendingPathComponent(relative).standardizedFileURL
-            guard canonical.path.hasPrefix(resolvedRoot.path + "/"),
-                  canonical.resolvingSymlinksInPath().path == canonical.path,
-                  let attrs = try? fm.attributesOfItem(atPath: canonical.path),
-                  attrs[.type] as? FileAttributeType == .typeRegular,
-                  let size = (attrs[.size] as? NSNumber)?.intValue else { return }
-            let id = SHA256.hash(data: Data(canonical.path.utf8)).map { String(format: "%02x", $0) }.joined()
-            entries[id] = Entry(id: id, name: canonical.lastPathComponent, kind: kind, size: size,
-                                modifiedAt: attrs[.modificationDate] as? Date ?? .distantPast,
-                                downloadable: size <= maxDownload, url: canonical)
+            if let item = entry(url, root: root, kind: kind) { entries[item.id] = item }
         }
         for (kind, path) in mediaRoots {
             let root = URL(fileURLWithPath: path, isDirectory: true)
@@ -52,17 +37,119 @@ enum AppBridgeLibrary {
         return entries.values.sorted { $0.modifiedAt > $1.modifiedAt }
     }
 
+    private static func entry(_ url: URL, root: URL, kind: String) -> Entry? {
+        let lexicalRoot = root.standardizedFileURL
+        let lexicalFile = url.standardizedFileURL
+        let resolvedRoot = lexicalRoot.resolvingSymlinksInPath()
+        guard lexicalFile.path.hasPrefix(lexicalRoot.path + "/"),
+              (try? lexicalRoot.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return nil }
+        let relative = String(lexicalFile.path.dropFirst(lexicalRoot.path.count + 1))
+        let canonical = resolvedRoot.appendingPathComponent(relative).standardizedFileURL
+        guard canonical.path.hasPrefix(resolvedRoot.path + "/"),
+              canonical.resolvingSymlinksInPath().path == canonical.path,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: canonical.path),
+              attrs[.type] as? FileAttributeType == .typeRegular,
+              let size = (attrs[.size] as? NSNumber)?.intValue else { return nil }
+        if kind == "output" {
+            guard !relative.split(separator: "/").contains(where: { $0.hasPrefix(".") }),
+                  (attrs[.referenceCount] as? NSNumber)?.intValue == 1 else { return nil }
+        }
+        let id = SHA256.hash(data: Data(canonical.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        return Entry(id: id, name: canonical.lastPathComponent, kind: kind, size: size,
+                     modifiedAt: attrs[.modificationDate] as? Date ?? .distantPast,
+                     downloadable: size <= maxDownload, url: canonical)
+    }
+
+    struct Linked: Encodable, Sendable {
+        let reference: String
+        let file: Entry
+    }
+
+    // Only explicit Markdown sandbox links in completed assistant messages are candidates.
+    private static let linkPattern = try! NSRegularExpression(
+        pattern: #"\[[^\]\r\n]{1,256}\]\(sandbox:(?:<([^>\r\n]{1,4096})>|([^()\r\n]{1,4096}))\)"#)
+
+    static func projectRoot(_ path: String) -> URL? {
+        guard path.hasPrefix("/") else { return nil }
+        let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+        let canonical = url.resolvingSymlinksInPath()
+        let lexicalPath = url.path
+        let expected = ["/var", "/tmp", "/etc"].contains(where: { lexicalPath == $0 || lexicalPath.hasPrefix($0 + "/") })
+            ? "/private" + lexicalPath : lexicalPath
+        guard canonical.path == expected else { return nil }
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
+        let config = home + "/.mlx-serve"
+        // A whole home, a parent of home, or the configuration store is not a project.
+        guard !["/", "/private", "/private/tmp", "/private/var", "/private/etc", "/Volumes", "/System", "/Library", "/Applications"].contains(canonical.path),
+              canonical.path != home, !home.hasPrefix(canonical.path + "/"),
+              canonical.path != config, !canonical.path.hasPrefix(config + "/") ||
+                canonical.path == config + "/workspace" || canonical.path.hasPrefix(config + "/workspace/"),
+              (try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isDirectory) == true,
+              (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return nil }
+        return url
+    }
+
+    static func linked(in text: String, projectRoots: [String], mediaRoots: [String: String]) -> [Linked] {
+        let source = String(text.prefix(262_144))
+        guard source.contains("sandbox:") else { return [] }
+        let roots = projectRoots.compactMap(projectRoot)
+        var links: [Linked] = []
+        var seen = Set<String>()
+        for match in linkPattern.matches(in: source, range: NSRange(source.startIndex..., in: source)).prefix(32) {
+            let group = match.range(at: 1).location != NSNotFound ? 1 : 2
+            guard let whole = Range(match.range, in: source),
+                  let target = Range(match.range(at: group), in: source),
+                  let path = source[target].removingPercentEncoding,
+                  path.hasPrefix("/"), !path.contains("\\"),
+                  !path.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+                  !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }) else { continue }
+            let url = URL(fileURLWithPath: path)
+            // App-owned media roots are already part of the ordinary library.
+            let media = mediaRoots.compactMap { kind, root -> Entry? in
+                let base = URL(fileURLWithPath: root, isDirectory: true)
+                let day = url.deletingLastPathComponent()
+                guard day.deletingLastPathComponent().standardizedFileURL == base.standardizedFileURL,
+                      day.lastPathComponent.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
+                return entry(url, root: base, kind: kind)
+            }.first
+            let item = media ?? roots.lazy.compactMap { entry(url, root: $0, kind: "output") }.first
+            let reference = String(source[whole])
+            if let item, seen.insert(reference).inserted { links.append(Linked(reference: reference, file: item)) }
+        }
+        return links
+    }
+
+    // Traverse the canonical path using directory descriptors; a replaced parent
+    // symlink must not widen the grant between cataloging and opening the file.
+    private static func openRegular(_ url: URL) -> Int32 {
+        let parts = url.pathComponents.dropFirst()
+        var parent = Darwin.open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard parent >= 0 else { return -1 }
+        defer { Darwin.close(parent) }
+        for (index, component) in parts.enumerated() {
+            if index == parts.count - 1 {
+                return Darwin.openat(parent, component, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            }
+            let next = Darwin.openat(parent, component, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC)
+            guard next >= 0 else { return -1 }
+            Darwin.close(parent)
+            parent = next
+        }
+        return -1
+    }
+
     static func file(id: String, in entries: [Entry]) -> AppBridgeResponse? {
         guard let entry = entries.first(where: { $0.id == id }) else { return nil }
         guard entry.downloadable else { return .init(status: 413, body: Data()) }
         guard entry.url.resolvingSymlinksInPath().path == entry.url.path else { return nil }
-        let fd = Darwin.open(entry.url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        let fd = openRegular(entry.url)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & mode_t(S_IFMT)) == mode_t(S_IFREG),
-              info.st_size >= 0, info.st_size <= maxDownload else { return nil }
+              info.st_size >= 0, info.st_size <= maxDownload,
+              entry.kind != "output" || info.st_nlink == 1 else { return nil }
         if info.st_size == 0 { return .init(status: 200, body: Data(), contentType: "application/octet-stream") }
         guard let body = try? handle.read(upToCount: maxDownload + 1), body.count <= maxDownload else { return nil }
         return .init(status: 200, body: body, contentType: "application/octet-stream")

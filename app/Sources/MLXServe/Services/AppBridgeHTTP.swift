@@ -55,6 +55,8 @@ struct AppBridgeConfiguration: Decodable {
     let token: String
     let allowedOrigins: [String]
     let allowTurns: Bool
+    // Optional additional project folders approved locally by the Mac owner.
+    var downloadRoots: [String]? = nil
     // Legacy private-interface settings in existing JSON are ignored.
     var bindAddress: String { "127.0.0.1" }
 
@@ -132,7 +134,7 @@ final class AppBridgeHTTPServer {
         let port = NWEndpoint.Port(rawValue: 11235)!
         do {
             let listener = try Self.makeLoopbackListener(port: port)
-            let api = AppBridgeLiveAPI(appState: appState, allowTurns: config.allowTurns)
+            let api = AppBridgeLiveAPI(appState: appState, allowTurns: config.allowTurns, downloadRoots: config.downloadRoots ?? [])
             self.api = api
             self.listener = listener
             let queue = self.queue

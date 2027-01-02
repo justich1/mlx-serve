@@ -9,7 +9,7 @@ export type MacChat = { id: string; title: string; updatedAt: string; agentId?: 
 export type MacToolCall = { id: string; name: string; arguments: string; argumentsTruncated?: boolean; result?: string; resultTruncated?: boolean; running: boolean };
 export type MacTruncationNotice = { cause: "repetitionLoop" | "maxTokens"; maxTokens: number };
 export type MacErrorNotice = { kind: "contextOverflow" | "generic"; message: string; neededTokens?: number; contextLength?: number };
-export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean; imageNames?: string[]; toolCalls?: MacToolCall[]; truncationNotice?: MacTruncationNotice; errorNotice?: MacErrorNotice };
+export type MacMessage = { id: string; role: string; content: string; timestamp: string; streaming: boolean; imageNames?: string[]; downloads?: { reference: string; file: MacFile }[]; toolCalls?: MacToolCall[]; truncationNotice?: MacTruncationNotice; errorNotice?: MacErrorNotice };
 export type MacAgent = { id: string; name: string };
 export type MacApproval = { id: string; sessionId: string; tool: string; arguments: string; canApprove: boolean };
 export type MacTurnState = { active: boolean; approvalPending: boolean; approvals: MacApproval[] };
@@ -50,8 +50,10 @@ export class BridgeClient {
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
       if (failure?.error === "attachment_invalid") throw Error(t("Cannot read attachment. Select an image, a text file or a PDF with extractable text."));
-      if (failure?.error === "attachment_limit" || response.status === 413) throw Error(t("Attachment exceeds the upload or text size limit."));
+      if (failure?.error === "attachment_limit" || (response.status === 413 && body !== undefined)) throw Error(t("Attachment exceeds the upload or text size limit."));
       if (failure?.error === "attachment_storage_failed") throw Error(t("Could not save attachment on the Mac."));
+      if (path.startsWith("/library/") && response.status === 404) throw Error(t("File is no longer available on the Mac."));
+      if (path.startsWith("/library/") && response.status === 413) throw Error(t("File exceeds bridge download limit"));
       throw Error("App Bridge HTTP " + response.status);
     }
     return response;

@@ -3,7 +3,8 @@
   import Icon from "../components/Icon.svelte";
   import Markdown from "../components/Markdown.svelte";
   import { copyText } from "../lib/clipboard";
-  import type { MacToolCall } from "../lib/core/app-bridge";
+  import { download } from "../lib/download";
+  import type { MacToolCall, MacMessage, MacFile } from "../lib/core/app-bridge";
   import type { App } from "../lib/app.svelte";
   import { t } from "../lib/i18n/i18n";
 
@@ -43,6 +44,21 @@
     if (input) { input.style.height = "auto"; input.style.height = Math.min(180, Math.max(36, input.scrollHeight)) + "px"; }
   });
   function send() { if (canSend && !mac.turn.active) { follow = true; void mac.work(() => mac.send()); } }
+  function messageText(message: MacMessage) {
+    let source = message.content;
+    for (const item of message.downloads ?? []) {
+      if (item.reference) source = source.replaceAll(item.reference, item.file.name);
+    }
+    return source;
+  }
+  async function downloadFile(file: MacFile) {
+    const client = mac.client;
+    if (!client || !file.downloadable) return;
+    await mac.work(async () => {
+      const blob = await client.file(file.id);
+      if (client === mac.client) download(blob, file.name);
+    });
+  }
   function toolPreview(call: MacToolCall) {
     let preview = call.arguments;
     try {
@@ -75,7 +91,19 @@
             {/each}
             {#if m.content.trim()}
               <div class="message-text" class:markdown={m.role === "assistant"}>
-                {#if m.role === "assistant"}<Markdown source={m.content} />{:else}{m.content}{/if}
+                {#if m.role === "assistant"}<Markdown source={messageText(m)} />{:else}{m.content}{/if}
+              </div>
+            {/if}
+            {#if m.role === "assistant" && !m.streaming && mac.caps.includes("chats.downloads") && messageText(m).includes("](sandbox:")}
+              <p class="native-download-missing"><Icon name="circle-alert" />{t("File not found or outside a shared project folder.")}</p>
+            {/if}
+            {#if m.downloads?.length}
+              <div class="native-downloads">
+                {#each m.downloads as item (item.reference)}
+                  <button disabled={mac.busy || !item.file.downloadable} title={item.file.downloadable ? t("Download") : t("File exceeds bridge download limit")} onclick={() => void downloadFile(item.file)}>
+                    <Icon name="download" /><span>{item.file.name}</span><small>{(item.file.size / 1024 / 1024).toFixed(2)} MB</small>
+                  </button>
+                {/each}
               </div>
             {/if}
             {#each m.toolCalls ?? [] as call, i (i)}
@@ -190,14 +218,18 @@
 </section>
 
 <style>
+  .native-downloads { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+  .native-downloads button { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; border: .0625rem solid var(--separator); border-radius: .5rem; max-width: 100%; }
+  .native-downloads span { overflow-wrap: anywhere; }
+  .native-downloads small { color: var(--text-secondary); flex-shrink: 0; }
   .native-attachments { display: flex; flex-wrap: wrap; gap: .375rem; padding: .5rem; }
   .native-attachment { display: inline-flex; align-items: center; gap: .375rem; max-width: 100%; padding: .375rem; border: .0625rem solid var(--separator); border-radius: .5rem; font-size: .75rem; }
   .native-attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .native-attachment button { flex-shrink: 0; }
   .native-tool-status { margin-left: auto; flex-shrink: 0; }
   .native-tool-status + .tool-chevron { margin-left: 0; }
-  .native-notice { display: flex; align-items: flex-start; gap: .375rem; color: var(--text-secondary); font-size: .75rem; margin: .5rem 0; overflow-wrap: anywhere; }
-  .native-notice :global(.icon) { color: var(--system-orange); flex-shrink: 0; }
+  .native-download-missing, .native-notice { display: flex; align-items: flex-start; gap: .375rem; color: var(--text-secondary); font-size: .75rem; margin: .5rem 0; overflow-wrap: anywhere; }
+  .native-download-missing :global(.icon), .native-notice :global(.icon) { color: var(--system-orange); flex-shrink: 0; }
   .native-notice.failed :global(.icon) { color: var(--status-error); }
   .mac-approval { padding: .75rem; border: .0625rem solid var(--separator); border-radius: .5rem; overflow-wrap: anywhere; }
   .mac-approval pre { white-space: pre-wrap; overflow-wrap: anywhere; }

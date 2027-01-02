@@ -104,6 +104,19 @@ final class AppBridgeAPITests: XCTestCase {
         XCTAssertFalse(body.contains("tool summary"))
     }
 
+    func testOnlyCompletedVisibleAssistantMessagesCanOfferDownloads() {
+        let text = "[file](sandbox:/project/file.zip)"
+        var completed = ChatMessage(role: .assistant, content: text)
+        XCTAssertTrue(AppBridgeAPI.isDownloadMessage(completed))
+        XCTAssertFalse(AppBridgeAPI.isDownloadMessage(ChatMessage(role: .user, content: text)))
+        XCTAssertFalse(AppBridgeAPI.isDownloadMessage(ChatMessage(role: .system, content: text)))
+        completed.isStreaming = true
+        XCTAssertFalse(AppBridgeAPI.isDownloadMessage(completed))
+        completed.isStreaming = false
+        completed.isAgentSummary = true
+        XCTAssertFalse(AppBridgeAPI.isDownloadMessage(completed))
+    }
+
     func testImageOnlyMessageKeepsFilenameWithoutExposingNativePath() throws {
         var chat = ChatSession()
         var message = ChatMessage(role: .user, content: "")
