@@ -230,7 +230,7 @@ build_engine() {
     local start=$SECONDS
     DEVELOPER_DIR="$ZIG_DEVELOPER_DIR" "$ZIG" build "${ZIG_OPT[@]}" -Dversion="$MLX_SERVE_VERSION" \
       -Dmlx-c-version="${mlxc_version:-unknown}" -Dllama-tag="${llama_tag:-unknown}" \
-      ${ZIG_MODE_FLAGS[@]+"${ZIG_MODE_FLAGS[@]}"} 2>&1 | tail -3
+      ${ZIG_MODE_FLAGS[@]+"${ZIG_MODE_FLAGS[@]}"} 2>&1
     # The bundled guest agent (static aarch64-linux ELF) rides inside the app.
     DEVELOPER_DIR="$ZIG_DEVELOPER_DIR" "$ZIG" build vz-agent 2>&1 | tail -1
     echo "  Zig build done in $((SECONDS - start))s"

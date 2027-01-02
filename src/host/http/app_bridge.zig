@@ -190,7 +190,7 @@ fn relay(conn: *Conn, head: []const u8, body: []const u8) !void {
 
 test "App Bridge only relays native routes and never sends proxy or inference credentials" {
     const t = std.testing;
-    const key = "a" ** 64;
+    const key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const headers = "GET /app/v1/chats HTTP/1.1\r\nHost: studio.example\r\n" ++
         "X-App-Bridge-Key: " ++ key ++ "\r\nOrigin: https://studio.example\r\n" ++
         "Authorization: Basic other\r\nCookie: session=private\r\nX-API-Key: inference\r\n\r\n";
@@ -211,7 +211,7 @@ test "App Bridge only relays native routes and never sends proxy or inference cr
 
 test "App Bridge relay preserves POST length and refuses malformed framing" {
     const t = std.testing;
-    const key = "a" ** 64;
+    const key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const path = "/app/v1/chats/01234567-89ab-cdef-0123-456789abcdef/turns";
     const headers = "POST " ++ path ++ " HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\nX-App-Bridge-Key: " ++ key ++ "\r\n\r\n";
     var buf: [max_head]u8 = undefined;
