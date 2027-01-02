@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { BridgeClient, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile } from "../lib/core/app-bridge";
+  import { BridgeClient, defaultBridgeURL, type MacChat, type MacMessage, type MacAgent, type MacTurnState, type MacFile } from "../lib/core/app-bridge";
   import { download } from "../lib/download";
   import Markdown from "../components/Markdown.svelte";
   import { t } from "../lib/i18n/i18n";
 
-  let url = $state("http://127.0.0.1:11235");
+  let url = $state(defaultBridgeURL(location));
   let key = $state("");
   let client = $state<BridgeClient>();
   let caps = $state<string[]>([]);
@@ -118,10 +118,11 @@
   <h1>{t("Mac workspace")}</h1>
   {#if !client}
     <p>{t("Connect to the native app using its separate App Bridge key. The key stays in this page only.")}</p>
+    <p>{t("Use the existing HTTPS Studio address when connected through a reverse proxy.")}</p>
     <form novalidate onsubmit={(e) => { e.preventDefault(); void connect(); }}>
       <label>{t("App Bridge URL")} <input aria-label={t("App Bridge URL")} bind:value={url} type="url" autocomplete="off" /></label>
       <label>{t("App Bridge key")} <input aria-label={t("App Bridge key")} bind:value={key} type="password" autocomplete="off" /></label>
-      <button type="submit" disabled={busy || !key}>{t("Connect")}</button>
+      <button type="submit" disabled={busy || !key || !url.trim()}>{t("Connect")}</button>
     </form>
   {:else}
     <div class="mac-bridge-toolbar">

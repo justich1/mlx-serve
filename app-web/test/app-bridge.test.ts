@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BridgeClient, bridgeURL } from "../src/lib/core/app-bridge";
+import { BridgeClient, bridgeURL, defaultBridgeURL } from "../src/lib/core/app-bridge";
 
 const token = "a".repeat(64);
 describe("App Bridge", () => {
@@ -12,8 +12,26 @@ describe("App Bridge", () => {
     const bridge = new BridgeClient("http://127.0.0.1:11235", token, fetcher);
     await bridge.capabilities();
     expect(fetcher).toHaveBeenCalledWith("http://127.0.0.1:11235/app/v1/capabilities", expect.objectContaining({
-      headers: expect.objectContaining({Authorization: "Bearer " + token}), credentials: "omit", redirect: "error", cache: "no-store"
+      headers: expect.objectContaining({"X-App-Bridge-Key": token}), credentials: "omit", redirect: "error", cache: "no-store"
     }));
+  });
+  it("defaults to the same HTTPS proxy including the mount prefix, never plain remote HTTP", () => {
+    expect(defaultBridgeURL({origin:"https://studio.example.test",pathname:"/"})).toBe("https://studio.example.test");
+    expect(defaultBridgeURL({origin:"https://studio.example.test",pathname:"/mlx/index.html"})).toBe("https://studio.example.test/mlx");
+    expect(defaultBridgeURL({origin:"http://localhost:11234",pathname:"/"})).toBe("http://127.0.0.1:11235");
+    expect(defaultBridgeURL({origin:"http://192.168.1.5:11234",pathname:"/"})).toBe("");
+  });
+  it("keeps the proxy session cookie on the same origin without replacing its Authorization header", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({version:1,capabilities:[]})));
+    const previous = location.href;
+    history.replaceState(null,"","/mlx/");
+    try {
+      const bridge = new BridgeClient(location.origin + "/mlx", token, fetcher);
+      await bridge.capabilities();
+      expect(fetcher).toHaveBeenCalledWith(location.origin + "/mlx/app/v1/capabilities", expect.objectContaining({
+        credentials:"same-origin", headers:{"X-App-Bridge-Key":token}, redirect:"error"
+      }));
+    } finally { history.replaceState(null,"",previous); }
   });
   it("uses the native turn path, not /v1/chat/completions, and encodes identifiers", async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ok: true})));

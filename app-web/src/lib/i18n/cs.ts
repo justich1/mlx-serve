@@ -1205,5 +1205,6 @@ const CS: Record<string, string> = {
   "Approve or deny a pending native tool": "Schválit nebo zamítnout čekající nativní nástroj",
   "Separate opt-in App Bridge": "Samostatně povolovaný App Bridge",
   "Use the Mac workspace to connect to the native app with its own key. Write operations require explicit configuration.": "Připoj se k nativní aplikaci v pracovním prostoru Macu pomocí jejího vlastního klíče. Zápis vyžaduje výslovné povolení.",
+  "Use the existing HTTPS Studio address when connected through a reverse proxy.": "Při připojení přes reverzní proxy použij stávající HTTPS adresu Studia.",
 };
 export { CS };

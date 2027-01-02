@@ -1398,6 +1398,7 @@ const ZH: Record<string, string> = {
   "Approve or deny a pending native tool": "批准或拒绝待处理的原生工具",
   "Separate opt-in App Bridge": "单独启用的 App Bridge",
   "Use the Mac workspace to connect to the native app with its own key. Write operations require explicit configuration.": "在 Mac 工作区使用独立密钥连接原生应用。写入操作需要明确配置。",
+  "Use the existing HTTPS Studio address when connected through a reverse proxy.": "通过反向代理连接时，请使用现有的 Studio HTTPS 地址。",
 };
 
 export { ZH };

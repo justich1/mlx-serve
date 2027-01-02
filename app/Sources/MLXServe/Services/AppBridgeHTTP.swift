@@ -45,6 +45,62 @@ struct AppBridgeConfiguration: Decodable {
     let token: String
     let allowedOrigins: [String]
     let allowTurns: Bool
+    let listenAddress: String?
+    let trustedProxyAddresses: [String]?
+
+    init(token: String, allowedOrigins: [String], allowTurns: Bool,
+         listenAddress: String? = nil, trustedProxyAddresses: [String]? = nil) {
+        self.token = token
+        self.allowedOrigins = allowedOrigins
+        self.allowTurns = allowTurns
+        self.listenAddress = listenAddress
+        self.trustedProxyAddresses = trustedProxyAddresses
+    }
+
+    var bindAddress: String { listenAddress ?? "127.0.0.1" }
+
+    // Only canonical IPv4 literals: no DNS, CIDR, wildcard or public bind.
+    private static func ipv4(_ value: String) -> [UInt8]? {
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        let bytes = parts.compactMap { part -> UInt8? in
+            guard let byte = UInt8(part), String(byte) == String(part) else { return nil }
+            return byte
+        }
+        return bytes.count == 4 ? bytes : nil
+    }
+
+    private static func privateAddress(_ a: [UInt8]) -> Bool {
+        guard a.count == 4 else { return false }
+        return a[0] == 10 || (a[0] == 172 && (16...31).contains(a[1])) ||
+               (a[0] == 192 && a[1] == 168) || (a[0] == 100 && (64...127).contains(a[1]))
+    }
+
+    private static func validOrigin(_ value: String) -> Bool {
+        guard !value.contains("\r"), !value.contains("\n"),
+              let url = URLComponents(string: value), let host = url.host, !host.isEmpty,
+              url.path.isEmpty, url.query == nil, url.fragment == nil, url.user == nil, url.password == nil else { return false }
+        return url.scheme == "https" || (url.scheme == "http" && ["localhost", "127.0.0.1"].contains(host))
+    }
+
+    var isValid: Bool {
+        guard token.count == 64,
+              token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              !allowedOrigins.isEmpty, allowedOrigins.allSatisfy(Self.validOrigin) else { return false }
+        if bindAddress == "127.0.0.1" { return trustedProxyAddresses?.isEmpty ?? true }
+        guard let bind = Self.ipv4(bindAddress), Self.privateAddress(bind),
+              let peers = trustedProxyAddresses, !peers.isEmpty,
+              peers.allSatisfy({ Self.ipv4($0).map(Self.privateAddress) ?? false }),
+              allowedOrigins.contains(where: { $0.hasPrefix("https://") }) else { return false }
+        return true
+    }
+
+    func allowsPeer(_ bytes: [UInt8]) -> Bool {
+        guard isValid else { return false }
+        if bindAddress == "127.0.0.1" { return bytes.count == 4 && bytes[0] == 127 }
+        // Use the accepted TCP peer, not an X-Forwarded-For header supplied by a caller.
+        return (trustedProxyAddresses ?? []).contains { Self.ipv4($0) == bytes }
+    }
 
     static func load() -> Self? {
         let path = NSString(string: "~/.mlx-serve/app-bridge.json").expandingTildeInPath
@@ -53,30 +109,33 @@ struct AppBridgeConfiguration: Decodable {
               attrs[.type] as? FileAttributeType == .typeRegular,
               let size = attrs[.size] as? NSNumber, size.intValue <= 16 * 1024,
               let data = try? Data(contentsOf: URL(fileURLWithPath: path)), data.count <= 16 * 1024,
-              let config = try? JSONDecoder().decode(Self.self, from: data),
-              config.token.count == 64,
-              config.token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+              let config = try? JSONDecoder().decode(Self.self, from: data), config.isValid else { return nil }
         return config
     }
 
     private func originAllowed(_ origin: String?) -> Bool {
         guard let origin else { return true }
-        return allowedOrigins.contains(origin) && origin != "null" && !origin.contains("\r") && !origin.contains("\n")
+        return allowedOrigins.contains(origin) && Self.validOrigin(origin)
     }
 
     func authorize(_ request: AppBridgeRequest) -> Int {
-        guard ["127.0.0.1:11235", "localhost:11235"].contains(request.headers["host"] ?? ""),
-              originAllowed(request.headers["origin"]) else { return 403 }
+        let hosts = ["127.0.0.1:11235", "localhost:11235", bindAddress + ":11235"]
+        guard isValid, hosts.contains(request.headers["host"] ?? ""), originAllowed(request.headers["origin"]) else { return 403 }
         if request.method == "OPTIONS" { return request.headers["origin"] != nil ? 204 : 403 }
-        let expected = Array(("Bearer " + token).utf8)
-        let actual = Array((request.headers["authorization"] ?? "").utf8)
+        // Dedicated header coexists with the reverse proxy's own HTTP Basic/session auth.
+        // Old local clients that sent a Bearer token continue to work.
+        let key = request.headers["x-app-bridge-key"] ?? request.headers["authorization"].flatMap {
+            $0.hasPrefix("Bearer ") ? String($0.dropFirst(7)) : nil
+        } ?? ""
+        let expected = Array(token.utf8)
+        let actual = Array(key.utf8)
         guard expected.count == actual.count else { return 401 }
         let difference = zip(expected, actual).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) }
         return difference == 0 ? 200 : 401
     }
 }
 
-/// One bounded HTTP request per connection. Only loopback is bound, independently of the inference server.
+/// One bounded HTTP request per connection on loopback or an explicitly configured private proxy interface.
 @MainActor
 final class AppBridgeHTTPServer {
     private var listener: NWListener?
@@ -87,7 +146,7 @@ final class AppBridgeHTTPServer {
         guard listener == nil, let config = AppBridgeConfiguration.load() else { return }
         let parameters = NWParameters.tcp
         let port = NWEndpoint.Port(rawValue: 11235)!
-        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port)
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(config.bindAddress), port: port)
         do {
             let listener = try NWListener(using: parameters, on: port)
             let api = AppBridgeLiveAPI(appState: appState, allowTurns: config.allowTurns)
@@ -96,7 +155,7 @@ final class AppBridgeHTTPServer {
             let queue = self.queue
             listener.newConnectionHandler = { connection in
                 guard case .hostPort(let host, _) = connection.endpoint,
-                      case .ipv4(let address) = host, address.rawValue.first == 127 else {
+                      case .ipv4(let address) = host, config.allowsPeer(Array(address.rawValue)) else {
                     connection.cancel()
                     return
                 }
@@ -182,7 +241,7 @@ private final class AppBridgeConnection {
         let reason = [200: "OK", 201: "Created", 202: "Accepted", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 415: "Unsupported Media Type", 500: "Internal Server Error", 503: "Service Unavailable"][response.status] ?? "Error"
         var header = "HTTP/1.1 \(response.status) \(reason)\r\nContent-Type: \(response.contentType)\r\nContent-Length: \(response.body.count)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n"
         if let origin {
-            header += "Access-Control-Allow-Origin: \(origin)\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\n"
+            header += "Access-Control-Allow-Origin: \(origin)\r\nVary: Origin\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: X-App-Bridge-Key, Authorization, Content-Type\r\n"
         }
         var wire = Data((header + "\r\n").utf8)
         wire.append(response.body)
