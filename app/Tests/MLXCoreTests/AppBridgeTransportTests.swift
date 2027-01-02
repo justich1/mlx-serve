@@ -1,7 +1,17 @@
 import XCTest
+import Network
 @testable import MLXCore
 
 final class AppBridgeTransportTests: XCTestCase {
+    func testConstructLoopbackListenerWithFixedPort() throws {
+        // Constructing the actual native listener catches incompatible port/endpoint parameters.
+        // Do not start it on the production port while another app may be running.
+        let port = try XCTUnwrap(NWEndpoint.Port(rawValue: 11235))
+        let listener = try AppBridgeHTTPServer.makeLoopbackListener(port: port)
+        defer { listener.cancel() }
+        XCTAssertEqual(listener.parameters.requiredLocalEndpoint, .hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port))
+    }
+
     func testRequestParsingAndFraming() throws {
         let header = "POST /app/v1/chats HTTP/1.1\r\nHost: 127.0.0.1:11235\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n"
         XCTAssertNil(try AppBridgeRequest.parse(Data(header.utf8)))

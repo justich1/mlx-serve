@@ -105,13 +105,23 @@ final class AppBridgeHTTPServer {
     private var api: AppBridgeLiveAPI?
     private let queue = DispatchQueue(label: "mlx.app-bridge", qos: .utility)
 
-    func start(appState: AppState) {
-        guard listener == nil, let config = AppBridgeConfiguration.load() else { return }
+    // Network.framework takes the address and port from requiredLocalEndpoint.
+    // Supplying the port a second time to NWListener's initializer can fail with EINVAL.
+    nonisolated static func makeLoopbackListener(port: NWEndpoint.Port) throws -> NWListener {
         let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host("127.0.0.1"), port: port)
+        return try NWListener(using: parameters)
+    }
+
+    func start(appState: AppState) {
+        guard listener == nil else { return }
+        guard let config = AppBridgeConfiguration.load() else {
+            print("[AppBridge] Disabled or invalid configuration at ~/.mlx-serve/app-bridge.json")
+            return
+        }
         let port = NWEndpoint.Port(rawValue: 11235)!
-        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(config.bindAddress), port: port)
         do {
-            let listener = try NWListener(using: parameters, on: port)
+            let listener = try Self.makeLoopbackListener(port: port)
             let api = AppBridgeLiveAPI(appState: appState, allowTurns: config.allowTurns)
             self.api = api
             self.listener = listener
@@ -127,8 +137,21 @@ final class AppBridgeHTTPServer {
                 }
                 request.start()
             }
-            listener.stateUpdateHandler = { state in
-                if case .failed(let error) = state { print("[AppBridge] Listener failed: \(error)") }
+            listener.stateUpdateHandler = { [weak listener] state in
+                switch state {
+                case .ready:
+                    guard let listener else { return }
+                    guard listener.port == port else {
+                        print("[AppBridge] Refusing unexpected listener port")
+                        listener.cancel()
+                        return
+                    }
+                    print("[AppBridge] Listening on 127.0.0.1:\(port.rawValue)")
+                case .failed(let error):
+                    print("[AppBridge] Listener failed: \(error)")
+                default:
+                    break
+                }
             }
             listener.start(queue: queue)
         } catch { print("[AppBridge] Could not start listener: \(error)") }

@@ -30,7 +30,7 @@ Vytvoř konfiguraci podle [README](../README.md#připojení-webu-k-nativní-apli
 
 Klíč se přenáší v hlavičce `X-App-Bridge-Key`, nezávisle na existujícím přihlášení proxy a inference API. Server zachovává vlastní kontrolu browser originu a inference API klíče, pokud je zapnutá. Nativní aplikace ještě nezávisle kontroluje klíč App Bridge a povolené originy. Relay neposílá cookies ani autorizační hlavičky proxy do aplikace. Existující proxy musí předávat obvyklé HTTP požadavky a jejich hlavičky na port 11234, stejně jako u inference API.
 
-Bez klíče má `/app/v1/capabilities` vrátit 401 (případně nejprve přihlašovací odpověď proxy). S platným klíčem vrací JSON. 403 značí nepovolený origin nebo síťovou/autentizační politiku; pokud server již vyžaduje `--allow-origins`, musí v jeho nastavení zůstat stávající origin Studia povolený. 503 znamená, že nativní App Bridge není dostupný. Přímý vzdálený HTTP přístup bez HTTPS není webovým klientem podporován.
+Bez klíče má `/app/v1/capabilities` vrátit 401 (případně nejprve přihlašovací odpověď proxy). S platným klíčem vrací JSON. 403 značí nepovolený origin nebo síťovou/autentizační politiku; v nativní aplikaci v **Nastavení → Server → Allowed web origins** zadej přesný HTTPS origin Studia a restartuj server. Jde o nezávislou kontrolu před App Bridge. 503 znamená, že nativní App Bridge není dostupný. Příkaz `lsof -nP -iTCP:11235 -sTCP:LISTEN` musí ukázat interní listener; po spuštění nativní binárky z Terminálu má být v logu `[AppBridge] Listening on 127.0.0.1:11235`. Přímý vzdálený HTTP přístup bez HTTPS není webovým klientem podporován.
 
 ## Ověření
 
