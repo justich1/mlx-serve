@@ -85,6 +85,8 @@ enum AppBridgeAPI {
         let timestamp: Date
         let streaming: Bool
         let toolCalls: [ToolCall]?
+        let truncationNotice: TruncationNotice.Notice?
+        let errorNotice: ChatErrorNotice?
 
         init(_ message: ChatMessage, toolCalls: [ToolCall]) {
             id = message.id
@@ -93,6 +95,8 @@ enum AppBridgeAPI {
             timestamp = message.timestamp
             streaming = message.isStreaming
             self.toolCalls = toolCalls.isEmpty ? nil : toolCalls
+            truncationNotice = message.truncationNotice
+            errorNotice = message.errorNotice
         }
     }
 
@@ -158,7 +162,8 @@ enum AppBridgeAPI {
                 }
             }
             guard !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                  message.isStreaming || !calls.isEmpty else { return nil }
+                  message.isStreaming || !calls.isEmpty || message.truncationNotice != nil ||
+                  message.errorNotice != nil else { return nil }
             return Message(message, toolCalls: calls)
         }
     }

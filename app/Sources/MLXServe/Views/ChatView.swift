@@ -4790,7 +4790,7 @@ struct MessageBubble: View {
                 // under the bubble — never appended into content, which rides
                 // back to the model as history.
                 if let notice = message.truncationNotice, !message.isStreaming {
-                    Text(L10n.text(notice.text))
+                    Text(verbatim: notice.localizedText)
                         .font(.app(.callout))
                         .italic()
                         .foregroundStyle(.secondary)

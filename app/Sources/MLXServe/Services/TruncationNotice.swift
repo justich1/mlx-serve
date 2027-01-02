@@ -31,6 +31,16 @@ enum TruncationNotice {
 
         /// Footnote text, ⚠️ included; plain (rendered as a styled view).
         var text: String { "⚠️ " + TruncationNotice.footnote(cause: cause, maxTokens: maxTokens) }
+
+        /// Localize the sentence, not the emoji-prefixed or interpolated string.
+        var localizedText: String {
+            switch cause {
+            case .repetitionLoop:
+                return "⚠️ " + L10n.text(TruncationNotice.footnote(cause: cause, maxTokens: maxTokens))
+            case .maxTokens:
+                return "⚠️ " + L10n.format("Output truncated — max tokens (%@) reached. Try breaking the task into smaller steps, or raise “max tokens” in Settings.", String(maxTokens))
+            }
+        }
     }
 
     /// The user-facing sentence. The max-tokens text names the cap that was

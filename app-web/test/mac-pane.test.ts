@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setLanguage } from "../src/lib/i18n/i18n";
 import { mockApi } from "./support/mock-api";
 import { mountApp } from "./support/mount";
 
 let ui: Awaited<ReturnType<typeof mountApp>> | undefined;
-afterEach(() => ui?.unmount());
+afterEach(() => { setLanguage("en"); ui?.unmount(); });
 
 describe("Mac workspace", () => {
   it("uses the bridge key only for native routes, loads a native transcript and sends through the native engine", async () => {
@@ -16,6 +17,9 @@ describe("Mac workspace", () => {
     const messages = [
       {id:"m1",role:"assistant",content:"Saved on the Mac",streaming:false},
       {id:"empty",role:"assistant",content:"",streaming:false},
+      {id:"stop",role:"assistant",content:"",streaming:false,truncationNotice:{cause:"repetitionLoop",maxTokens:4096}},
+      {id:"cap",role:"assistant",content:"",streaming:false,truncationNotice:{cause:"maxTokens",maxTokens:4096}},
+      {id:"error",role:"assistant",content:"",streaming:false,errorNotice:{kind:"contextOverflow",message:"raw server error",neededTokens:9000,contextLength:8192}},
       {id:"call",role:"assistant",content:"",streaming:false,toolCalls:[
         {id:"tc1",name:"run_command",arguments:"{\"command\":\"gradle --version\"}",result:"Gradle 8.7",running:false},
         {id:"tc2",name:"list_files",arguments:"{}",running:true},
@@ -48,22 +52,30 @@ describe("Mac workspace", () => {
     expect(ui!.q("#session-list .native-session")?.textContent).toContain("Mac conversation");
     expect(ui!.q(".live-chat #transcript .message.assistant")?.textContent).toContain("Saved on the Mac");
     expect(ui!.app.router.view).toBe("native-chat");
-    expect(ui!.qa("#transcript .message")).toHaveLength(2);
+    expect(ui!.qa("#transcript .message")).toHaveLength(5);
     expect(ui!.q("#transcript .native-tool summary")?.textContent).toContain("run_command");
+    expect(ui!.q("#transcript .native-tool summary")?.textContent).toContain("gradle --version");
+    expect(ui!.qa("#transcript .native-notice")).toHaveLength(3);
+    expect(ui!.q("#transcript .native-notice")?.textContent).toContain("model started repeating");
+    expect(ui!.qa("#transcript .native-notice")[1]?.textContent).toContain("4096");
+    expect(ui!.qa("#transcript .native-notice")[2]?.textContent).toContain("9000");
+    setLanguage("cs");
+    await vi.waitFor(() => expect(ui!.q("#transcript .native-notice")?.textContent).toContain("model se začal opakovat"));
+    setLanguage("en");
     expect(ui!.q("#transcript .native-tool")?.textContent).toContain("gradle --version");
     expect(ui!.q("#transcript .native-tool")?.textContent).toContain("Gradle 8.7");
     expect(ui!.qa("#transcript .native-tool")).toHaveLength(2);
     active = true;
     await ui!.app.mac.poll(true);
     await vi.waitFor(() => expect(ui!.q("#transcript .native-tool.running summary")?.textContent).toContain("list_files"));
-    const pending = messages[2]!.toolCalls![1]!;
+    const pending = messages.find(m => m.id === "call")!.toolCalls![1]!;
     pending.result = "<img src=x onerror=alert(1)> files listed";
     pending.running = false;
     active = false;
     await ui!.app.mac.poll(true);
     await vi.waitFor(() => expect(ui!.qa("#transcript .native-tool")[1]?.textContent).toContain("files listed"));
     expect(ui!.q("#transcript .native-tool img")).toBeNull();
-    expect(ui!.qa("#transcript .message")).toHaveLength(2);
+    expect(ui!.qa("#transcript .message")).toHaveLength(5);
     const local = ui!.q("#session-list .session-entry:not(.native-session) .nav-row")!;
     await ui!.click(local);
     expect(ui!.app.router.view).toBe("chat");

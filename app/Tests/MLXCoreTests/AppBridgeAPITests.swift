@@ -104,6 +104,27 @@ final class AppBridgeAPITests: XCTestCase {
         XCTAssertFalse(body.contains("tool summary"))
     }
 
+    func testNoticesSurviveEmptyAssistantMessages() throws {
+        var chat = ChatSession()
+        var stopped = ChatMessage(role: .assistant, content: "")
+        stopped.truncationNotice = .init(cause: .repetitionLoop, maxTokens: 4096)
+        var error = ChatMessage(role: .assistant, content: "")
+        error.failedRetry = true
+        error.errorNotice = ChatErrorNotice(kind: .contextOverflow, message: "context exceeded",
+                                            neededTokens: 9000, contextLength: 8192)
+        chat.messages = [stopped, error]
+        let result = AppBridgeAPI.handle(method: "GET", path: "/app/v1/chats/" + chat.id.uuidString,
+                                         authorization: .readChats) { [chat] }
+        let messages = try XCTUnwrap(try json(result)["messages"] as? [[String: Any]])
+        XCTAssertEqual(messages.count, 2)
+        let notice = try XCTUnwrap(messages.first?["truncationNotice"] as? [String: Any])
+        XCTAssertEqual(notice["cause"] as? String, "repetitionLoop")
+        XCTAssertEqual(notice["maxTokens"] as? Int, 4096)
+        let failure = try XCTUnwrap(messages.last?["errorNotice"] as? [String: Any])
+        XCTAssertEqual(failure["kind"] as? String, "contextOverflow")
+        XCTAssertEqual(failure["neededTokens"] as? Int, 9000)
+    }
+
     func testReadAPIRejectsWritesAndUnknownPathsWithoutReadingSessions() {
         for (method, path, status) in [
             ("POST", "/app/v1/chats", 405),

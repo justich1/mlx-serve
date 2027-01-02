@@ -1090,3 +1090,5 @@
 
 "Automatically approve web tools (App Bridge)" = "Automaticky schvalovat webové nástroje (App Bridge)";
 "Trusted web clients can run enabled tools, including commands and file changes, without confirmation. Agents set to ask every time still ask. Applies to subsequent tool calls immediately." = "Důvěryhodní weboví klienti mohou spouštět povolené nástroje včetně příkazů a změn souborů bez potvrzení. Agenti nastavení na schvalování každého volání se budou ptát dál. Změna platí ihned pro další volání nástrojů.";
+
+"Output truncated — max tokens (%@) reached. Try breaking the task into smaller steps, or raise “max tokens” in Settings." = "Výstup byl zkrácen – dosažen limit výstupních tokenů (%@). Rozdělte úkol na menší kroky nebo zvyšte limit tokenů v nastavení.";

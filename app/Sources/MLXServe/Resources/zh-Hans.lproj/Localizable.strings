@@ -3136,3 +3136,5 @@
 
 "Automatically approve web tools (App Bridge)" = "自动批准网页工具（App Bridge）";
 "Trusted web clients can run enabled tools, including commands and file changes, without confirmation. Agents set to ask every time still ask. Applies to subsequent tool calls immediately." = "受信任的网页客户端可直接运行已启用的工具，包括命令和文件修改，无需确认。设置为每次询问的智能体仍会询问。更改会立即应用于后续工具调用。";
+
+"Output truncated — max tokens (%@) reached. Try breaking the task into smaller steps, or raise “max tokens” in Settings." = "输出已截断 —— 达到最大 Token 数（%@）。请将任务拆分成更小的步骤，或在设置中提高最大 Token 数。";

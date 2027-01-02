@@ -3,12 +3,13 @@
   import Icon from "../components/Icon.svelte";
   import Markdown from "../components/Markdown.svelte";
   import { copyText } from "../lib/clipboard";
+  import type { MacToolCall } from "../lib/core/app-bridge";
   import type { App } from "../lib/app.svelte";
   import { t } from "../lib/i18n/i18n";
 
   let { app }: { app: App } = $props();
   const mac = $derived(app.mac);
-  const visibleMessages = $derived(mac.messages.filter(m => m.content.trim() || m.streaming || m.toolCalls?.length));
+  const visibleMessages = $derived(mac.messages.filter(m => m.content.trim() || m.streaming || m.toolCalls?.length || m.truncationNotice || m.errorNotice));
   const populated = $derived(!!visibleMessages.length || mac.turn.active || mac.loading);
   const canSend = $derived(mac.writable && (mac.selected || mac.canCreate) && !!mac.draft.trim() && !mac.loading && !mac.busy);
   let transcript = $state<HTMLElement>();
@@ -29,6 +30,19 @@
     if (input) { input.style.height = "auto"; input.style.height = Math.min(180, Math.max(36, input.scrollHeight)) + "px"; }
   });
   function send() { if (canSend && !mac.turn.active) { follow = true; void mac.work(() => mac.send()); } }
+  function toolPreview(call: MacToolCall) {
+    let preview = call.arguments;
+    try {
+      const args = JSON.parse(call.arguments);
+      if (args && typeof args === "object" && !Array.isArray(args)) {
+        const keys = ["command", "cmd", "query", "path", "file", "url", "prompt", "text"];
+        const value = keys.map(key => args[key]).find(value => typeof value === "string" && value.trim());
+        preview = value ?? (Object.keys(args).length ? call.arguments : "");
+      }
+    } catch { /* The bridge may shorten long JSON arguments. */ }
+    preview = preview.replace(/\s+/g, " ").trim();
+    return preview.length > 240 ? preview.slice(0, 240) + "…" : preview;
+  }
 </script>
 
 <section class="chat-screen live-chat" class:has-messages={populated} aria-label={t("Chat")}>
@@ -50,11 +64,13 @@
             {/if}
             {#each m.toolCalls ?? [] as call, i (i)}
               {@const running = mac.turn.active && call.running && call.result === undefined}
+              {@const preview = toolPreview(call)}
               <details class="tool-card native-tool" class:running>
                 <summary>
                   <Icon name="wrench" />
                   <code>{call.name}</code>
-                  <span>{call.result !== undefined ? t("Tool result") : running ? t("Running…") : t("No result recorded")}</span>
+                  {#if preview}<span class="tool-headline" title={preview}>· {preview}</span>{/if}
+                  <span class="native-tool-status">{call.result !== undefined ? t("Tool result") : running ? t("Running…") : t("No result recorded")}</span>
                   <span class="tool-chevron">›</span>
                 </summary>
                 <div class="tool-call-body">
@@ -74,6 +90,28 @@
               </details>
             {/each}
             {#if m.streaming && !m.content && !m.toolCalls?.length}<span class="stream-wait">{t("Thinking…")}</span>{/if}
+            {#if m.truncationNotice && !m.streaming}
+              <p class="native-notice"><Icon name="circle-alert" />
+                {#if m.truncationNotice.cause === "repetitionLoop"}
+                  {t("Stopped — the model started repeating itself and the server cut the reply. Try rephrasing, or ask for a smaller piece of the task.")}
+                {:else if m.truncationNotice.cause === "maxTokens"}
+                  {t("Output truncated — max tokens (%@) reached. Try breaking the task into smaller steps, or raise “max tokens” in Settings.", [m.truncationNotice.maxTokens])}
+                {:else}{t("Stopped")}{/if}
+              </p>
+            {/if}
+            {#if m.errorNotice}
+              <div class="native-notice failed">
+                <Icon name="circle-alert" />
+                <div>
+                  <strong>{m.errorNotice.kind === "contextOverflow" ? t("Model ran out of context size") : t("Something went wrong")}</strong>
+                  {#if m.errorNotice.kind === "contextOverflow"}
+                    <div>{m.errorNotice.neededTokens != null && m.errorNotice.contextLength != null
+                      ? t("This request needed %@ tokens, but the model's context window holds only %@.", [m.errorNotice.neededTokens, m.errorNotice.contextLength])
+                      : t("This request was larger than the model's context window.")}</div>
+                  {:else}<div>{m.errorNotice.message}</div>{/if}
+                </div>
+              </div>
+            {/if}
           </div>
           <footer>
             {#if m.timestamp && Number.isFinite(Date.parse(m.timestamp))}<time datetime={m.timestamp}>{new Date(m.timestamp).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>{/if}
@@ -122,6 +160,11 @@
 </section>
 
 <style>
+  .native-tool-status { margin-left: auto; flex-shrink: 0; }
+  .native-tool-status + .tool-chevron { margin-left: 0; }
+  .native-notice { display: flex; align-items: flex-start; gap: .375rem; color: var(--text-secondary); font-size: .75rem; margin: .5rem 0; overflow-wrap: anywhere; }
+  .native-notice :global(.icon) { color: var(--system-orange); flex-shrink: 0; }
+  .native-notice.failed :global(.icon) { color: var(--status-error); }
   .mac-approval { padding: .75rem; border: .0625rem solid var(--separator); border-radius: .5rem; overflow-wrap: anywhere; }
   .mac-approval pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
